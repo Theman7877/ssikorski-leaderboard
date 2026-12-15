@@ -1,19 +1,38 @@
-// End-to-end API + lifecycle test: node test.js
-process.env.DATA_FILE = require('os').tmpdir() + '/lb-test-' + process.pid + '.json';
-process.env.IDLE_HOURS = '0.0004';    // 1.44s idle timeout
-process.env.RETAIN_DAYS = '0.00004';  // 3.4s retention
-process.env.SWEEP_MS = '200';
+// End-to-end API + lifecycle test against a local Worker (workerd): npm test
+// Starts `wrangler dev` with tiny timeouts so the idle-end and expiry can be observed in seconds.
+const { spawn } = require('child_process');
 const assert = require('assert');
-const server = require('./server');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const PORT = 8799;
+const base = `http://localhost:${PORT}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-server.listen(0, async () => {
-  const base = 'http://localhost:' + server.address().port;
-  const call = async (m, u, b, t) => {
-    const r = await fetch(base + u, { method: m, headers: { 'Content-Type': 'application/json', 'X-Token': t || '' }, body: b ? JSON.stringify(b) : undefined });
-    return { s: r.status, j: await r.json() };
-  };
+const persist = fs.mkdtempSync(path.join(os.tmpdir(), 'lb-test-'));
+const dev = spawn('npx', ['wrangler', 'dev', '--port', String(PORT), '--persist-to', persist,
+  '--var', 'IDLE_HOURS:0.0006', '--var', 'RETAIN_DAYS:0.00006'], { stdio: ['ignore', 'pipe', 'pipe'] });
+let log = '';
+dev.stdout.on('data', (d) => (log += d));
+dev.stderr.on('data', (d) => (log += d));
+const stop = () => { dev.kill('SIGTERM'); fs.rmSync(persist, { recursive: true, force: true }); };
+
+const call = async (m, u, b, t) => {
+  const r = await fetch(base + u, { method: m, headers: { 'Content-Type': 'application/json', 'X-Token': t || '' }, body: b ? JSON.stringify(b) : undefined });
+  return { s: r.status, j: await r.json().catch(() => ({})) };
+};
+
+(async () => {
   try {
+    for (let i = 0; i < 120; i++) { try { if ((await fetch(base + '/')).ok) break; } catch {} await sleep(500); }
+
+    // pages are served
+    assert.equal((await fetch(base + '/')).status, 200, 'home page');
     const { code } = (await call('POST', '/api/events')).j;
+    assert(/^[a-z2-9]{6}$/.test(code), 'event code');
+    assert((await (await fetch(base + '/e/' + code)).text()).includes('Final results'), 'board page at /e/<code>');
+    assert((await (await fetch(base + '/e/' + code + '/join')).text()).includes('Just watch'), 'join page');
+
     const E = '/api/e/' + code;
     const a = (await call('POST', E + '/join', { name: 'Alice' })).j;
     const b = (await call('POST', E + '/join', { name: 'Bob' })).j;
@@ -21,6 +40,13 @@ server.listen(0, async () => {
     assert.equal((await call('POST', E + '/join', { name: 'alice' })).s, 409);
     assert.equal((await call('POST', E + '/games', { name: 'Trivia' }, b.token)).s, 403);
     assert.equal((await call('POST', E + '/players', { name: 'Zed' }, b.token)).s, 403);
+
+    // live updates over WebSocket
+    const ws = new WebSocket(`ws://localhost:${PORT}${E}/ws`);
+    const msgs = [];
+    ws.onmessage = (e) => msgs.push(JSON.parse(e.data));
+    await sleep(500);
+    assert.equal(msgs.length, 1, 'initial state pushed');
 
     // host adds a player without a scan; that person can later claim it
     assert.equal((await call('POST', E + '/players', { name: 'Cara' }, a.token)).s, 200);
@@ -37,6 +63,8 @@ server.listen(0, async () => {
     assert.equal(s.players.find((p) => p.name === 'Alice').score, 12);
     assert.equal(s.players.find((p) => p.name === 'Cara').score, 3);
     assert(!JSON.stringify(s).includes(a.token), 'no token leak');
+    await sleep(300);
+    assert.equal(msgs[msgs.length - 1].players.find((p) => p.name === 'Alice').score, 12, 'websocket got live update');
     const claim = (await call('POST', E + '/join', { name: 'Cara' })).j;
     assert.equal(claim.id, cara.id, 'claiming a host-added name keeps its points');
     assert.equal((await call('POST', E + '/join', { name: 'Cara' })).s, 409, 'cannot claim twice');
@@ -44,9 +72,10 @@ server.listen(0, async () => {
     assert.equal((await call('GET', E + '/state')).j.players.find((p) => p.name === 'Alice').score, 5);
     assert((await call('GET', E + '/info')).j.joinUrl.endsWith('/e/' + code + '/join'));
 
-    // events are independent
+    // events are independent; bad codes 404
     const other = (await call('POST', '/api/events')).j.code;
     assert.equal((await call('GET', '/api/e/' + other + '/state')).j.players.length, 0);
+    assert.equal((await call('GET', '/api/e/nope/state')).s, 404);
 
     // host ends event -> read-only
     assert.equal((await call('POST', E + '/end', null, b.token)).s, 403);
@@ -57,14 +86,16 @@ server.listen(0, async () => {
     assert.equal((await call('POST', E + '/games', { name: 'X' }, a.token)).s, 409);
     assert.equal((await call('GET', E + '/state')).s, 200, 'ended events stay viewable');
 
-    // idle event auto-ends, then is deleted after retention
+    // idle event auto-ends (alarm), then is deleted after retention and sockets are told
     assert(!(await call('GET', '/api/e/' + other + '/state')).j.ended);
-    await sleep(1800);
+    await sleep(3500);
     assert((await call('GET', '/api/e/' + other + '/state')).j.ended, 'idle event ended');
-    await sleep(4000);
+    await sleep(6000);
     assert.equal((await call('GET', '/api/e/' + other + '/state')).s, 404, 'expired event deleted');
     assert.equal((await call('GET', E + '/state')).s, 404);
+    // (Viewers get close code 4000 on expiry; verified in a real browser, Node's WebSocket client doesn't surface it.)
     console.log('all tests passed');
-  } catch (e) { console.error(e); process.exitCode = 1; }
-  server.close(); process.exit();
-});
+  } catch (e) { console.error(e); console.error(log.slice(-1500)); process.exitCode = 1; }
+  stop();
+  process.exit();
+})();

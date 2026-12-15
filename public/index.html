@@ -23,6 +23,7 @@
   </aside>
 </div>
 <script src="/vendor/qrcode.js"></script>
+<script src="/live.js"></script>
 <script>
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -84,9 +85,7 @@ function render(s) {
 
 fetch(api('/state')).then((r) => {
   if (!r.ok) return gone();
-  const es = new EventSource(api('/events'));
-  es.onmessage = (e) => render(JSON.parse(e.data));
-  es.addEventListener('gone', () => { es.close(); gone(); });
+  live(api('/ws'), render, gone);
 });
 </script>
 </body>

@@ -8,6 +8,7 @@
 </head>
 <body>
 <div class="phone" id="app"></div>
+<script src="/live.js"></script>
 <script>
 const app = document.getElementById('app');
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -152,16 +153,14 @@ async function boot() {
   render();
   if (!boot.live) {
     boot.live = true;
-    const es = new EventSource(A('/events'));
-    es.onmessage = (e) => {
-      state = JSON.parse(e.data);
+    live(A('/ws'), (st) => {
+      state = st;
       if (state.ended) return render();
       if (me && !state.players.some((p) => p.id === me.id)) { localStorage.removeItem(KEY); token = null; me = null; }
       // Don't redraw under the host's fingers while they're typing points or a game name.
       if (document.activeElement && app.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') { editing = true; return; }
       render();
-    };
-    es.addEventListener('gone', () => { es.close(); goneView(); });
+    }, goneView);
   }
 }
 boot();

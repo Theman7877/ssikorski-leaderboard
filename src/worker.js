@@ -1,0 +1,241 @@
+// Cloudflare Worker: serves the pages and routes API calls to one Durable Object per event.
+// Each event has its own code/link, its own host, and a lifecycle:
+//   live  ->  ended (read-only, viewable)  ->  deleted
+// Lifecycle timing is driven by Durable Object alarms, so nothing needs to be running in between.
+import { DurableObject } from 'cloudflare:workers';
+
+const H = 36e5;
+const ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789'; // no look-alike characters
+const CODE_RE = /^[a-hjkmnp-z2-9]{6}$/;
+
+const hex = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.toString(16).padStart(2, '0')).join('');
+const newCode = () => [...crypto.getRandomValues(new Uint8Array(6))].map((b) => ALPHABET[b % ALPHABET.length]).join('');
+const json = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { 'Content-Type': 'application/json' } });
+
+export default {
+  async fetch(req, env) {
+    const url = new URL(req.url);
+    if (url.pathname.startsWith('/api/')) {
+      if (req.method === 'POST' && url.pathname === '/api/events') {
+        // Cap new events per IP address (Workers rate limiting binding, no dashboard rule needed).
+        if (env.CREATE_LIMITER) {
+          const { success } = await env.CREATE_LIMITER.limit({ key: req.headers.get('cf-connecting-ip') || 'local' });
+          if (!success) return json({ error: 'Too many new events. Try again in a minute.' }, 429);
+        }
+        for (let i = 0; i < 5; i++) {
+          const code = newCode();
+          if (await env.EVENT.getByName(code).init(code)) return json({ code });
+        }
+        return json({ error: 'Could not create an event.' }, 503);
+      }
+      const m = url.pathname.match(/^\/api\/e\/([^/]+)/);
+      if (!m || !CODE_RE.test(m[1])) return json({ error: 'This leaderboard has expired or does not exist.' }, 404);
+      return env.EVENT.getByName(m[1]).fetch(req);
+    }
+
+    let p = url.pathname;
+    if (p === '/') p = '/start.html';
+    else if (/^\/e\/[^/]+\/?$/.test(p)) p = '/index.html'; // TV board
+    else if (/^\/e\/[^/]+\/join\/?$/.test(p)) p = '/join.html'; // phones
+    return env.ASSETS.fetch(new Request(new URL(p, url), req));
+  },
+};
+
+const cleanName = (s, max) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, max);
+const num = (v) => { const n = Number(v); return Number.isFinite(n) ? Math.round(n * 100) / 100 : 0; };
+
+export class LeaderboardEvent extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.IDLE_MS = (Number(env.IDLE_HOURS) || 6) * H;       // auto-end after this long with no activity
+    this.MAX_MS = (Number(env.MAX_HOURS) || 24) * H;        // hard cap on a live event's length
+    this.RETAIN_MS = (Number(env.RETAIN_DAYS) || 7) * 24 * H; // ended events stay viewable this long
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong')); // keepalive without waking the object
+    this.ev = null;
+    ctx.blockConcurrencyWhile(async () => { this.ev = (await ctx.storage.get('ev')) || null; });
+  }
+
+  async init(code) {
+    if (this.ev) return false;
+    const now = Date.now();
+    this.ev = { code, createdAt: now, lastActivity: now, endedAt: null, hostId: null, players: [], games: [] };
+    await this.persist();
+    return true;
+  }
+
+  // ---- lifecycle
+  nextDue() {
+    const ev = this.ev;
+    if (!ev) return null;
+    return ev.endedAt ? ev.endedAt + this.RETAIN_MS : Math.min(ev.lastActivity + this.IDLE_MS, ev.createdAt + this.MAX_MS);
+  }
+  async persist() {
+    if (!this.ev) return;
+    await this.ctx.storage.put('ev', this.ev);
+    await this.ctx.storage.setAlarm(Math.max(this.nextDue(), Date.now() + 1));
+  }
+  async sweep(now = Date.now()) {
+    const ev = this.ev;
+    if (!ev) return;
+    if (!ev.endedAt) {
+      const t = Math.min(ev.lastActivity + this.IDLE_MS, ev.createdAt + this.MAX_MS);
+      if (now >= t) { ev.endedAt = t; await this.persist(); this.broadcast(); }
+    }
+    if (ev.endedAt && now - ev.endedAt >= this.RETAIN_MS) {
+      const sockets = this.ctx.getWebSockets();
+      this.ev = null;
+      await this.ctx.storage.deleteAlarm();
+      await this.ctx.storage.deleteAll();
+      for (const ws of sockets) { try { ws.close(4000, 'expired'); } catch {} }
+    }
+  }
+  async alarm() {
+    await this.sweep();
+    if (this.ev) await this.persist();
+  }
+
+  // ---- live updates (hibernating WebSockets: the object can sleep between messages)
+  view() {
+    const ev = this.ev;
+    const score = (pid) => ev.games.reduce((s, g) => s + (g.awards[pid] || 0), 0);
+    return {
+      code: ev.code,
+      hostId: ev.hostId,
+      ended: !!ev.endedAt,
+      endedAt: ev.endedAt,
+      expiresAt: ev.endedAt ? ev.endedAt + this.RETAIN_MS : null,
+      idleHours: this.IDLE_MS / H,
+      players: ev.players.map((p) => ({ id: p.id, name: p.name, score: score(p.id) })),
+      games: ev.games.map((g) => ({ id: g.id, name: g.name, awards: g.awards })),
+    };
+  }
+  broadcast() {
+    if (!this.ev) return;
+    const msg = JSON.stringify(this.view());
+    for (const ws of this.ctx.getWebSockets()) { try { ws.send(msg); } catch {} }
+  }
+  openSocket(req) {
+    if (req.headers.get('Upgrade') !== 'websocket') return new Response('Expected WebSocket', { status: 426 });
+    if (this.ctx.getWebSockets().length >= 300) return json({ error: 'Too many viewers.' }, 503);
+    const pair = new WebSocketPair();
+    this.ctx.acceptWebSocket(pair[1]);
+    pair[1].send(JSON.stringify(this.view()));
+    return new Response(null, { status: 101, webSocket: pair[0] });
+  }
+  webSocketMessage() {}
+  webSocketClose(ws, code) { try { ws.close(code === 1005 || code === 1006 ? 1000 : code); } catch {} }
+  webSocketError(ws) { try { ws.close(1011); } catch {} }
+
+  async changed(activity = true) {
+    if (activity) this.ev.lastActivity = Date.now();
+    await this.persist();
+    this.broadcast();
+  }
+
+  // ---- API
+  async fetch(req) {
+    await this.sweep();
+    const ev = this.ev;
+    if (!ev) return json({ error: 'This leaderboard has expired or does not exist.' }, 404);
+
+    const url = new URL(req.url);
+    const sub = url.pathname.replace(/^\/api\/e\/[^/]+/, '');
+    const route = `${req.method} ${sub}`;
+    const token = req.headers.get('x-token');
+    const me = token ? ev.players.find((p) => p.token === token) : null;
+    const isHost = !!me && me.id === ev.hostId;
+    const body = async () => (await req.json().catch(() => ({}))) || {};
+
+    if (route === 'GET /ws') return this.openSocket(req);
+    if (route === 'GET /state') return json(this.view());
+    if (route === 'GET /info') {
+      const base = (this.env.PUBLIC_URL || url.origin).replace(/\/$/, '');
+      return json({ joinUrl: `${base}/e/${ev.code}/join` });
+    }
+    if (route === 'GET /me') {
+      if (!me) return json({ error: 'Not joined.' }, 401);
+      return json({ id: me.id, name: me.name, host: isHost });
+    }
+
+    // Everything else changes the event, so it's closed once the event has ended.
+    if (req.method !== 'GET' && ev.endedAt) return json({ error: 'This event has ended.' }, 409);
+
+    if (route === 'POST /join') {
+      const n = cleanName((await body()).name, 24);
+      if (!n) return json({ error: 'Enter a name.' }, 400);
+      const same = ev.players.find((p) => p.name.toLowerCase() === n.toLowerCase());
+      if (same && same.manual && !same.token) { // host added this name; the person is claiming it by scanning in
+        same.token = hex(16);
+        await this.changed();
+        return json({ id: same.id, token: same.token, host: same.id === ev.hostId });
+      }
+      if (same) return json({ error: 'That name is taken.' }, 409);
+      const p = { id: hex(6), name: n, token: hex(16) };
+      ev.players.push(p);
+      if (!ev.hostId) ev.hostId = p.id; // first person in is the host
+      await this.changed();
+      return json({ id: p.id, token: p.token, host: p.id === ev.hostId });
+    }
+
+    // Everything below is host-only.
+    if (!isHost) return json({ error: 'Host only.' }, 403);
+
+    if (route === 'POST /games') {
+      const n = cleanName((await body()).name, 60);
+      if (!n) return json({ error: 'Enter a game name.' }, 400);
+      const g = { id: hex(6), name: n, awards: {} };
+      ev.games.push(g);
+      await this.changed();
+      return json({ id: g.id });
+    }
+
+    if (route === 'POST /players') { // host adds someone who doesn't scan in
+      const n = cleanName((await body()).name, 24);
+      if (!n) return json({ error: 'Enter a name.' }, 400);
+      if (ev.players.some((p) => p.name.toLowerCase() === n.toLowerCase())) return json({ error: 'That name is already on the board.' }, 409);
+      ev.players.push({ id: hex(6), name: n, manual: true });
+      await this.changed();
+      return json({});
+    }
+
+    if (route === 'POST /end') {
+      ev.endedAt = Date.now();
+      await this.changed(false);
+      return json({});
+    }
+
+    let m;
+    if ((m = sub.match(/^\/games\/(\w+)$/))) {
+      const g = ev.games.find((x) => x.id === m[1]);
+      if (!g) return json({ error: 'No such game.' }, 404);
+      if (req.method === 'DELETE') {
+        ev.games = ev.games.filter((x) => x !== g);
+        await this.changed();
+        return json({});
+      }
+      if (req.method === 'PUT') {
+        const b = await body();
+        if (b.name !== undefined) { const n = cleanName(b.name, 60); if (n) g.name = n; }
+        if (b.awards && typeof b.awards === 'object') {
+          for (const [pid, pts] of Object.entries(b.awards)) {
+            if (!ev.players.some((p) => p.id === pid)) continue;
+            if (pts === '' || pts === null) delete g.awards[pid];
+            else g.awards[pid] = num(pts);
+          }
+        }
+        await this.changed();
+        return json({});
+      }
+    }
+
+    if ((m = sub.match(/^\/players\/(\w+)$/)) && req.method === 'DELETE') {
+      if (m[1] === ev.hostId) return json({ error: "Can't remove the host." }, 400);
+      ev.players = ev.players.filter((p) => p.id !== m[1]);
+      for (const g of ev.games) delete g.awards[m[1]];
+      await this.changed();
+      return json({});
+    }
+
+    return json({ error: 'Not found.' }, 404);
+  }
+}

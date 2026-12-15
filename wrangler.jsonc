@@ -1,0 +1,25 @@
+{
+  "name": "ssikorski-leaderboard",
+  "main": "src/worker.js",
+  "compatibility_date": "2025-09-01",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "html_handling": "none"
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "EVENT", "class_name": "LeaderboardEvent" }]
+  },
+  // Caps new events per IP address (POST /api/events).
+  "ratelimits": [
+    { "name": "CREATE_LIMITER", "namespace_id": "1002", "simple": { "limit": 5, "period": 60 } }
+  ],
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["LeaderboardEvent"] }],
+  "observability": { "enabled": true },
+  "vars": {
+    "IDLE_HOURS": "6",
+    "MAX_HOURS": "24",
+    "RETAIN_DAYS": "7"
+  }
+}
