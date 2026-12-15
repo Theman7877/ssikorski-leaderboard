@@ -27,7 +27,7 @@
 <script>
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-const code = location.pathname.split('/')[2];
+const code = location.pathname.split('/')[1];
 const api = (p) => `/api/e/${code}${p}`;
 
 // Join URL must be reachable from phones, so don't use "localhost" if the TV opened it that way.
@@ -37,7 +37,7 @@ function drawQr() {
   qrDone = true;
   fetch(api('/info')).then((r) => r.json()).then(({ joinUrl }) => {
     const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
-    const url = local ? joinUrl : location.origin + `/e/${code}/join`;
+    const url = local ? joinUrl : location.origin + `/${code}`;
     const qr = qrcode(0, 'M');
     qr.addData(url);
     qr.make();

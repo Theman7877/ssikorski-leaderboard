@@ -35,8 +35,8 @@ export default {
 
     let p = url.pathname;
     if (p === '/') p = '/start.html';
-    else if (/^\/e\/[^/]+\/?$/.test(p)) p = '/index.html'; // TV board
-    else if (/^\/e\/[^/]+\/join\/?$/.test(p)) p = '/join.html'; // phones
+    else if (/^\/[a-hjkmnp-z2-9]{6}\/tv\/?$/.test(p)) p = '/index.html'; // TV board: /<code>/tv
+    else if (/^\/[a-hjkmnp-z2-9]{6}\/?$/.test(p)) p = '/join.html';      // phones (the QR code): /<code>
     return env.ASSETS.fetch(new Request(new URL(p, url), req));
   },
 };
@@ -150,7 +150,7 @@ export class LeaderboardEvent extends DurableObject {
     if (route === 'GET /state') return json(this.view());
     if (route === 'GET /info') {
       const base = (this.env.PUBLIC_URL || url.origin).replace(/\/$/, '');
-      return json({ joinUrl: `${base}/e/${ev.code}/join` });
+      return json({ joinUrl: `${base}/${ev.code}` });
     }
     if (route === 'GET /me') {
       if (!me) return json({ error: 'Not joined.' }, 401);

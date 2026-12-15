@@ -12,7 +12,7 @@
 <script>
 const app = document.getElementById('app');
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const code = location.pathname.split('/')[2];
+const code = location.pathname.split('/')[1];
 const KEY = 'lb-token-' + code;
 const A = (p) => `/api/e/${code}${p}`;
 let token = localStorage.getItem(KEY);

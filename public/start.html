@@ -19,7 +19,7 @@ document.getElementById('go').onclick = async () => {
     const r = await fetch('/api/events', { method: 'POST' });
     const j = await r.json();
     if (!r.ok) throw new Error(j.error);
-    location.href = '/e/' + j.code;
+    location.href = '/' + j.code + '/tv';
   } catch (e) { document.getElementById('err').textContent = e.message || 'Could not start.'; }
 };
 </script>

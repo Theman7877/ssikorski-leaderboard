@@ -6,8 +6,8 @@ Runs on Cloudflare Workers: static pages plus one Durable Object per event for r
 
 ## How it works
 
-1. Open the site on the TV and press **Start a new event**. The TV goes to `/e/<code>`: a ranked board with each game's points plus a total, and a QR code.
-2. Guests scan the QR. They can **join** with a name, or tap **Just watch the leaderboard** for a live read-only view. **The first person to join becomes the host** and gets the host panel.
+1. Open the site on the TV and press **Start a new event**. The TV goes to `/<code>/tv`: a ranked board with each game's points plus a total, and a QR code.
+2. Guests scan the QR, which is just `yoursite.com/<code>` (6 characters). They can **join** with a name, or tap **Just watch the leaderboard** for a live read-only view. **The first person to join becomes the host** and gets the host panel.
 3. Host: type a game name and press **Add**, then enter each player's points and **Save points**. The TV updates live. Games can be renamed or deleted and points edited any time.
 4. Host can also **add a player** by name with no phone needed. If that person later joins with the same name, they are linked to the existing entry and keep their points. Players can be removed.
 
@@ -19,7 +19,7 @@ Runs on Cloudflare Workers: static pages plus one Durable Object per event for r
 | Ended | host presses **End event now**, or **6 hours with no activity** (joins, games and point changes count), or 24 hours total | read-only "Final results", QR and joining closed |
 | Deleted | **7 days after it ended** | link shows "expired" |
 
-Ended boards stay viewable at the same `/e/<code>` link. There is no public list of events, so only people with the link can open them. Timing runs on Durable Object alarms, so nothing has to be running in between.
+Ended boards stay viewable at the same links. There is no public list of events, so only people with the link can open them. Timing runs on Durable Object alarms, so nothing has to be running in between.
 
 New events are limited to 5 per minute per IP address (Workers rate limiting binding in `wrangler.jsonc`).
 

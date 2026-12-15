@@ -30,8 +30,8 @@ const call = async (m, u, b, t) => {
     assert.equal((await fetch(base + '/')).status, 200, 'home page');
     const { code } = (await call('POST', '/api/events')).j;
     assert(/^[a-z2-9]{6}$/.test(code), 'event code');
-    assert((await (await fetch(base + '/e/' + code)).text()).includes('Final results'), 'board page at /e/<code>');
-    assert((await (await fetch(base + '/e/' + code + '/join')).text()).includes('Just watch'), 'join page');
+    assert((await (await fetch(base + '/' + code + '/tv')).text()).includes('Final results'), 'TV board at /<code>/tv');
+    assert((await (await fetch(base + '/' + code)).text()).includes('Just watch'), 'join page');
 
     const E = '/api/e/' + code;
     const a = (await call('POST', E + '/join', { name: 'Alice' })).j;
@@ -80,7 +80,7 @@ const call = async (m, u, b, t) => {
     assert.equal((await call('POST', E + '/join', { claim: a.id })).s, 409, 'cannot claim a player who joined themselves');
     await call('DELETE', E + '/games/' + g2.id, null, a.token);
     assert.equal((await call('GET', E + '/state')).j.players.find((p) => p.name === 'Alice').score, 5);
-    assert((await call('GET', E + '/info')).j.joinUrl.endsWith('/e/' + code + '/join'));
+    assert((await call('GET', E + '/info')).j.joinUrl.endsWith('/' + code));
 
     // events are independent; bad codes 404
     const other = (await call('POST', '/api/events')).j.code;
