@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Leaderboard</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="tv">
+  <main>
+    <h1>🏆 Leaderboard</h1>
+    <div id="rows"></div>
+  </main>
+  <aside class="side">
+    <div class="qr" id="qr"></div>
+    <p>Scan to join</p>
+    <p id="url"></p>
+    <div class="last" id="last"></div>
+  </aside>
+</div>
+<script src="vendor/qrcode.js"></script>
+<script>
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// Join URL must be reachable from phones, so don't use "localhost" if the TV opened it that way.
+fetch('/api/info').then((r) => r.json()).then(({ joinUrl }) => {
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+  const url = local ? joinUrl : location.origin + '/join.html';
+  const qr = qrcode(0, 'M');
+  qr.addData(url);
+  qr.make();
+  document.getElementById('qr').innerHTML = qr.createSvgTag({ scalable: true });
+  document.getElementById('url').textContent = url.replace(/^https?:\/\//, '');
+});
+
+function render(s) {
+  const players = [...s.players].sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+  const rows = document.getElementById('rows');
+  if (!players.length) {
+    rows.innerHTML = '<div class="empty">Waiting for players… the first person to join becomes the host.</div>';
+  } else {
+    let rank = 0, prev = null;
+    rows.innerHTML = players.map((p, i) => {
+      if (p.score !== prev) { rank = i + 1; prev = p.score; }
+      const host = p.id === s.hostId ? ' <span title="Host">🎤</span>' : '';
+      return `<div class="row ${rank === 1 && p.score > 0 ? 'r1' : ''}"><span class="rank">${rank}</span><span>${esc(p.name)}${host}</span><span class="score">${p.score}</span></div>`;
+    }).join('');
+  }
+  const last = s.games.slice(-3).reverse();
+  document.getElementById('last').innerHTML = last.length
+    ? '<h3>Games played</h3>' + last.map((g) => `<div>${esc(g.name)}</div>`).join('') : '';
+}
+
+const es = new EventSource('/api/events');
+es.onmessage = (e) => render(JSON.parse(e.data));
+</script>
+</body>
+</html>
