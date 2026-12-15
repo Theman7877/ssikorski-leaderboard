@@ -41,10 +41,16 @@ function render(s) {
     rows.innerHTML = '<div class="empty">Waiting for players… the first person to join becomes the host.</div>';
   } else {
     let rank = 0, prev = null;
-    rows.innerHTML = players.map((p, i) => {
+    const n = s.games.length;
+    const cols = `5vw minmax(0,1fr) ${n ? `repeat(${n}, minmax(5vw, 9vw))` : ''} 9vw`;
+    const fs = n > 6 ? 1.8 : n > 3 ? 2.3 : 3;
+    const head = n ? `<div class="row head" style="grid-template-columns:${cols};font-size:${Math.min(fs, 1.6)}vw"><span></span><span></span>${
+      s.games.map((g) => `<span class="cell" title="${esc(g.name)}">${esc(g.name)}</span>`).join('')}<span class="score">Total</span></div>` : '';
+    rows.innerHTML = head + players.map((p, i) => {
       if (p.score !== prev) { rank = i + 1; prev = p.score; }
       const host = p.id === s.hostId ? ' <span title="Host">🎤</span>' : '';
-      return `<div class="row ${rank === 1 && p.score > 0 ? 'r1' : ''}"><span class="rank">${rank}</span><span>${esc(p.name)}${host}</span><span class="score">${p.score}</span></div>`;
+      const cells = s.games.map((g) => `<span class="cell">${g.awards[p.id] ?? '–'}</span>`).join('');
+      return `<div class="row ${rank === 1 && p.score > 0 ? 'r1' : ''}" style="grid-template-columns:${cols};font-size:${fs}vw"><span class="rank">${rank}</span><span class="nm">${esc(p.name)}${host}</span>${cells}<span class="score">${p.score}</span></div>`;
     }).join('');
   }
   const last = s.games.slice(-3).reverse();

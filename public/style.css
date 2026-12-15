@@ -9,11 +9,15 @@ button, input { font: inherit; }
 input[type=text], input[type=number] { background: #0c0f20; color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 12px; width: 100%; }
 
 /* TV board */
-.tv { display: grid; grid-template-columns: 1fr 22vw; gap: 3vw; min-height: 100vh; padding: 3vw; }
+.tv { display: grid; grid-template-columns: minmax(0,1fr) 22vw; gap: 3vw; min-height: 100vh; padding: 3vw; }
 .tv h1 { font-size: 4vw; margin: 0 0 2vw; letter-spacing: .02em; }
 .row { display: grid; grid-template-columns: 5vw 1fr auto; align-items: center; gap: 1.5vw; background: var(--card); border-radius: 1.2vw; padding: 1.2vw 2vw; margin-bottom: 1vw; font-size: 3vw; transition: transform .4s; }
 .row .rank { color: var(--dim); font-weight: 700; }
 .row .score { font-weight: 800; font-variant-numeric: tabular-nums; }
+.row.head { background: none; padding-top: 0; padding-bottom: 0; color: var(--dim); text-transform: uppercase; letter-spacing: .05em; margin-bottom: .4vw; }
+.row .cell { text-align: center; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.row .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .score { text-align: right; }
 .row.r1 { background: linear-gradient(90deg, #6b5200, var(--card)); border: 2px solid var(--accent); }
 .row.r1 .rank, .row.r1 .score { color: var(--accent); }
 .empty { color: var(--dim); font-size: 2.4vw; }
