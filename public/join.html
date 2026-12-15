@@ -18,7 +18,6 @@ const A = (p) => `/api/e/${code}${p}`;
 let token = localStorage.getItem(KEY);
 let me = null, state = { players: [], games: [], hostId: null };
 let watching = false; // viewing without joining
-let editing = false; // true while the host is typing, so live updates don't wipe inputs
 
 async function api(method, url, data) {
   const r = await fetch(url, {
@@ -73,51 +72,67 @@ function playerView() {
     <p class="hint">You're in. This updates live as points are awarded.</p>${boardTable()}`;
 }
 
+// Host panel. Games are a list; tap one to expand it, see every player and enter points.
+const openGames = new Set(); // which games are expanded
+const drafts = {};           // unsaved input text, kept across live re-renders
+let pendingRender = false;
+
 function hostView() {
   const players = state.players;
-  app.innerHTML = `<h1>Host panel <span class="pill">HOST</span></h1>
-    <h2>Add a game</h2>
-    <div class="inline"><input id="gname" type="text" placeholder="Game name, e.g. Trivia Round 1" maxlength="60" autocomplete="off"><button class="btn" id="addg">Add</button></div>
-    <p class="err" id="err"></p>
-    <h2>Add a player</h2>
-    <div class="inline"><input id="pname" type="text" placeholder="Name (no phone needed)" maxlength="24" autocomplete="off"><button class="btn" id="addp">Add</button></div>
-    <p class="hint">Players you add show up on the board and can get points. If they scan in later with the same name, they're linked to this entry.</p>
-    <h2>Games &amp; points</h2>
-    ${state.games.length ? '' : '<p class="hint">No games yet. Add one above, then award points after it\'s played.</p>'}
-    ${[...state.games].reverse().map((g) => `
-      <div class="card" data-g="${g.id}">
-        <div class="gamehead"><strong>${esc(g.name)}</strong>
-          <span><button class="mini" data-act="rename">Rename</button><button class="mini" data-act="delg">Delete</button></span></div>
-        ${players.map((p) => `<label class="award"><span>${esc(p.name)}</span>
-          <input type="number" inputmode="decimal" step="any" data-p="${p.id}" placeholder="0" value="${g.awards[p.id] ?? ''}"></label>`).join('')}
+  const gameCard = (g) => {
+    const scored = players.filter((p) => g.awards[p.id] !== undefined).length;
+    return `<details class="game" data-g="${g.id}" ${openGames.has(g.id) ? 'open' : ''}>
+      <summary><span class="gname">${esc(g.name)}</span><span class="meta">${scored}/${players.length} scored</span></summary>
+      <div class="gbody">
+        ${players.length ? players.map((p) => `<label class="award"><span>${esc(p.name)}</span>
+          <input type="number" inputmode="decimal" step="any" data-key="p:${g.id}:${p.id}" data-p="${p.id}" placeholder="0"
+            value="${esc(drafts[`p:${g.id}:${p.id}`] ?? g.awards[p.id] ?? '')}"></label>`).join('') : '<p class="hint">No players yet. Add some below.</p>'}
         <button class="btn" data-act="save" style="width:100%;margin-top:8px">Save points</button>
-      </div>`).join('')}
-    <h2>Players</h2>
-    <div class="card">${players.map((p) => `<div class="lb"><span>${esc(p.name)}${p.id === me.id ? ' 🎤' : ''}</span>
-      <span><strong>${p.score}</strong> ${p.id === me.id ? '' : `<button class="mini" data-rm="${p.id}">Remove</button>`}</span></div>`).join('')}</div>
+        <div class="gactions"><button class="mini" data-act="rename">Rename</button><button class="mini" data-act="delg">Delete game</button></div>
+      </div></details>`;
+  };
+  app.innerHTML = `<h1>Host panel <span class="pill">HOST</span></h1>
+    <h2>Games (${state.games.length})</h2>
+    <div class="inline"><input id="gname" data-key="gname" type="text" placeholder="New game name, e.g. Trivia Round 1" maxlength="60" autocomplete="off" value="${esc(drafts.gname || '')}"><button class="btn" id="addg">Add</button></div>
+    <p class="err" id="err"></p>
+    ${state.games.length ? [...state.games].reverse().map(gameCard).join('') : '<p class="hint">No games yet. Add one above, then tap it to enter points.</p>'}
+    <h2>Players (${players.length})</h2>
+    <div class="inline"><input id="pname" data-key="pname" type="text" placeholder="Add a player (no phone needed)" maxlength="24" autocomplete="off" value="${esc(drafts.pname || '')}"><button class="btn" id="addp">Add</button></div>
+    <p class="hint">Added players show up on the board. If they scan in later with the same name, they're linked to this entry.</p>
+    <div class="card">${players.length ? players.map((p) => `<div class="lb"><span>${esc(p.name)}${p.id === me.id ? ' 🎤' : ''}</span>
+      <span><strong>${p.score}</strong> ${p.id === me.id ? '' : `<button class="mini" data-rm="${p.id}">Remove</button>`}</span></div>`).join('') : '<span class="hint">Nobody yet.</span>'}</div>
     <p class="hint" style="margin-top:30px">Ends by itself after ${state.idleHours} hours with no activity.</p>
     <p><button class="btn ghost" id="end">End event now</button></p>`;
 
   const err = (m) => (document.getElementById('err').textContent = m);
+  app.querySelectorAll('input[data-key]').forEach((i) => i.addEventListener('input', () => (drafts[i.dataset.key] = i.value)));
+
   const addGame = async () => {
-    const el = document.getElementById('gname');
-    try { await api('POST', A('/games'), { name: el.value }); el.value = ''; err(''); } catch (e) { err(e.message); }
+    try {
+      const r = await api('POST', A('/games'), { name: document.getElementById('gname').value });
+      delete drafts.gname; openGames.add(r.id); render(); // new game opens so points can go in straight away
+    } catch (e) { err(e.message); }
   };
   const addPlayer = async () => {
-    const el = document.getElementById('pname');
-    try { await api('POST', A('/players'), { name: el.value }); el.value = ''; err(''); el.focus(); } catch (e) { err(e.message); }
+    try { await api('POST', A('/players'), { name: document.getElementById('pname').value }); delete drafts.pname; render(); document.getElementById('pname').focus(); }
+    catch (e) { err(e.message); }
   };
-  document.getElementById('addp').onclick = addPlayer;
-  document.getElementById('pname').onkeydown = (e) => { if (e.key === 'Enter') addPlayer(); };
   document.getElementById('addg').onclick = addGame;
+  document.getElementById('addp').onclick = addPlayer;
   document.getElementById('gname').onkeydown = (e) => { if (e.key === 'Enter') addGame(); };
-  app.querySelectorAll('[data-g]').forEach((card) => {
+  document.getElementById('pname').onkeydown = (e) => { if (e.key === 'Enter') addPlayer(); };
+
+  app.querySelectorAll('details.game').forEach((card) => {
     const gid = card.dataset.g;
-    card.addEventListener('input', () => (editing = true));
+    card.addEventListener('toggle', () => (card.open ? openGames.add(gid) : openGames.delete(gid)));
     card.querySelector('[data-act=save]').onclick = async () => {
       const awards = {};
       card.querySelectorAll('input[data-p]').forEach((i) => (awards[i.dataset.p] = i.value));
-      try { await api('PUT', A('/games/') + gid, { awards }); editing = false; render(); } catch (e) { err(e.message); }
+      try {
+        await api('PUT', A('/games/') + gid, { awards });
+        card.querySelectorAll('input[data-p]').forEach((i) => delete drafts[i.dataset.key]);
+        render();
+      } catch (e) { err(e.message); }
     };
     card.querySelector('[data-act=rename]').onclick = async () => {
       const n = prompt('Game name', state.games.find((g) => g.id === gid).name);
@@ -129,6 +144,24 @@ function hostView() {
   document.getElementById('end').onclick = () => confirm('End the event? The board becomes read-only final results.') && api('POST', A('/end')).catch((e) => err(e.message));
 }
 
+// Re-render the host panel while keeping the cursor where it was. Skip it only while a points box is
+// focused (typing numbers); it redraws as soon as the box loses focus.
+function renderHost() {
+  const f = document.activeElement;
+  if (f && app.contains(f) && f.dataset.key && f.dataset.key.startsWith('p:')) { pendingRender = true; return; }
+  const key = f && app.contains(f) ? f.dataset.key : null;
+  const pos = key && f.selectionStart !== undefined ? f.selectionStart : null;
+  hostView();
+  pendingRender = false;
+  if (key) {
+    const el = app.querySelector(`[data-key="${key}"]`);
+    if (el) { el.focus(); if (pos !== null && el.type === 'text') el.setSelectionRange(pos, pos); }
+  }
+}
+app.addEventListener('focusout', () => setTimeout(() => {
+  if (pendingRender && !(document.activeElement && app.contains(document.activeElement) && document.activeElement.dataset.key)) renderHost();
+}, 150));
+
 function finalView() {
   const until = new Date(state.expiresAt).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
   app.innerHTML = `<h1>🏁 Final results</h1><p class="hint">This event has ended. Results stay viewable until ${until}.</p>${boardTable()}
@@ -137,9 +170,13 @@ function finalView() {
 
 function render() {
   if (state.ended) return finalView();
-  if (!me) return watching ? watchView() : joinView();
+  if (!me) {
+    if (watching) return watchView();
+    if (document.activeElement && document.activeElement.id === 'name') return; // don't wipe a name being typed
+    return joinView();
+  }
   me.host = state.hostId === me.id;
-  if (me.host) { if (!editing || !app.querySelector('#gname')) hostView(); } else playerView();
+  if (me.host) renderHost(); else playerView();
 }
 
 function goneView() {
@@ -157,8 +194,6 @@ async function boot() {
       state = st;
       if (state.ended) return render();
       if (me && !state.players.some((p) => p.id === me.id)) { localStorage.removeItem(KEY); token = null; me = null; }
-      // Don't redraw under the host's fingers while they're typing points or a game name.
-      if (document.activeElement && app.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') { editing = true; return; }
       render();
     }, goneView);
   }
