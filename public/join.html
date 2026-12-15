@@ -65,7 +65,7 @@ function joinView() {
     } catch (e) { document.getElementById('err').textContent = e.message; }
   };
   document.getElementById('go').onclick = go;
-  document.getElementById('name').onkeydown = (e) => e.key === 'Enter' && go();
+  document.getElementById('name').onkeydown = (e) => { if (e.key === 'Enter') go(); };
 }
 
 function playerView() {
@@ -108,9 +108,9 @@ function hostView() {
     try { await api('POST', A('/players'), { name: el.value }); el.value = ''; err(''); el.focus(); } catch (e) { err(e.message); }
   };
   document.getElementById('addp').onclick = addPlayer;
-  document.getElementById('pname').onkeydown = (e) => e.key === 'Enter' && addPlayer();
+  document.getElementById('pname').onkeydown = (e) => { if (e.key === 'Enter') addPlayer(); };
   document.getElementById('addg').onclick = addGame;
-  document.getElementById('gname').onkeydown = (e) => e.key === 'Enter' && addGame();
+  document.getElementById('gname').onkeydown = (e) => { if (e.key === 'Enter') addGame(); };
   app.querySelectorAll('[data-g]').forEach((card) => {
     const gid = card.dataset.g;
     card.addEventListener('input', () => (editing = true));
