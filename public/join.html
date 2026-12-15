@@ -42,7 +42,7 @@ function boardTable() {
       return `<tr class="${me && p.id === me.id ? 'me' : ''}"><td>${rank}</td><td>${esc(p.name)}${p.id === state.hostId ? ' 🎤' : ''}${me && p.id === me.id ? ' (you)' : ''}</td>${
         state.games.map((g) => `<td class="num dim">${g.awards[p.id] ?? '–'}</td>`).join('')}<td class="num"><strong>${p.score}</strong></td></tr>`;
     }).join('')}</tbody></table></div>${state.games.length ? `<div class="card gkey"><strong>Games</strong>${
-      state.games.map((g, i) => `<div><span class="gnum">${i + 1}</span>${esc(g.name)}</div>`).join('')}</div>` : ''}`;
+      state.games.map((g, i) => `<div class="grow"><span>${esc(g.name)}</span><span class="gnum">${i + 1}</span></div>`).join('')}</div>` : ''}`;
 }
 
 function watchView() {
