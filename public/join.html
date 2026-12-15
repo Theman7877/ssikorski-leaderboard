@@ -36,12 +36,13 @@ function boardTable() {
   if (!sorted.length) return '<div class="card hint">No players yet.</div>';
   let rank = 0, prev = null;
   return `<div class="tblwrap"><table class="tbl"><thead><tr><th></th><th>Player</th>${
-    state.games.map((g) => `<th class="num">${esc(g.name)}</th>`).join('')}<th class="num">Total</th></tr></thead><tbody>${
+    state.games.map((g, i) => `<th class="num">${i + 1}</th>`).join('')}<th class="num">Total</th></tr></thead><tbody>${
     sorted.map((p, i) => {
       if (p.score !== prev) { rank = i + 1; prev = p.score; }
       return `<tr class="${me && p.id === me.id ? 'me' : ''}"><td>${rank}</td><td>${esc(p.name)}${p.id === state.hostId ? ' 🎤' : ''}${me && p.id === me.id ? ' (you)' : ''}</td>${
         state.games.map((g) => `<td class="num dim">${g.awards[p.id] ?? '–'}</td>`).join('')}<td class="num"><strong>${p.score}</strong></td></tr>`;
-    }).join('')}</tbody></table></div>`;
+    }).join('')}</tbody></table></div>${state.games.length ? `<div class="card gkey"><strong>Games</strong>${
+      state.games.map((g, i) => `<div><span class="gnum">${i + 1}</span>${esc(g.name)}</div>`).join('')}</div>` : ''}`;
 }
 
 function watchView() {
@@ -89,9 +90,10 @@ let pendingRender = false;
 function hostView() {
   const players = state.players;
   const gameCard = (g) => {
+    const num = state.games.indexOf(g) + 1;
     const scored = players.filter((p) => g.awards[p.id] !== undefined).length;
     return `<details class="game" data-g="${g.id}" ${openGames.has(g.id) ? 'open' : ''}>
-      <summary><span class="gname">${esc(g.name)}</span><span class="meta">${scored}/${players.length} scored</span></summary>
+      <summary><span class="gname"><span class="gnum">${num}</span>${esc(g.name)}</span><span class="meta">${scored}/${players.length} scored</span></summary>
       <div class="gbody">
         ${players.length ? players.map((p) => `<label class="award"><span>${esc(p.name)}</span>
           <input type="number" inputmode="decimal" step="any" data-key="p:${g.id}:${p.id}" data-p="${p.id}" placeholder="0"

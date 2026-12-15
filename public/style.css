@@ -66,3 +66,7 @@ details.game .gbody { padding: 0 14px 14px; }
 details.game .gactions { display: flex; justify-content: space-between; margin-top: 6px; }
 .claims { display: flex; flex-wrap: wrap; gap: 8px; }
 .btn.claim { background: #2f8f5b; }
+.gkey { margin-top: 12px; font-size: 15px; }
+.gkey strong { display: block; margin-bottom: 6px; color: var(--dim); font-size: 12px; text-transform: uppercase; letter-spacing: .05em; }
+.gkey div { padding: 4px 0; }
+.gnum { display: inline-block; min-width: 1.6em; height: 1.6em; line-height: 1.6em; text-align: center; margin-right: 8px; border-radius: 6px; background: var(--line); color: var(--text); font-size: .85em; font-weight: 700; }

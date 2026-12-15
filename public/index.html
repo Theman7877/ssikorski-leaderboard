@@ -67,10 +67,10 @@ function render(s) {
   } else {
     let rank = 0, prev = null;
     const n = s.games.length;
-    const cols = `5vw minmax(0,1fr) ${n ? `repeat(${n}, minmax(5vw, 9vw))` : ''} 9vw`;
+    const cols = `5vw minmax(0,1fr) ${n ? `repeat(${n}, minmax(4vw, 7vw))` : ''} 9vw`;
     const fs = n > 6 ? 1.8 : n > 3 ? 2.3 : 3;
-    const head = n ? `<div class="row head" style="grid-template-columns:${cols};font-size:${Math.min(fs, 1.6)}vw"><span></span><span></span>${
-      s.games.map((g) => `<span class="cell" title="${esc(g.name)}">${esc(g.name)}</span>`).join('')}<span class="score">Total</span></div>` : '';
+    const head = n ? `<div class="row head" style="grid-template-columns:${cols};font-size:${Math.min(fs, 2)}vw"><span></span><span></span>${
+      s.games.map((g, i) => `<span class="cell">${i + 1}</span>`).join('')}<span class="score">Total</span></div>` : '';
     rows.innerHTML = head + players.map((p, i) => {
       if (p.score !== prev) { rank = i + 1; prev = p.score; }
       const host = p.id === s.hostId ? ' <span title="Host">🎤</span>' : '';
@@ -78,9 +78,8 @@ function render(s) {
       return `<div class="row ${rank === 1 && p.score > 0 ? 'r1' : ''}" style="grid-template-columns:${cols};font-size:${fs}vw"><span class="rank">${rank}</span><span class="nm">${esc(p.name)}${host}</span>${cells}<span class="score">${p.score}</span></div>`;
     }).join('');
   }
-  const last = s.games.slice(-3).reverse();
-  document.getElementById('last').innerHTML = last.length
-    ? '<h3>Games played</h3>' + last.map((g) => `<div>${esc(g.name)}</div>`).join('') : '';
+  document.getElementById('last').innerHTML = s.games.length
+    ? `<h3>Games played</h3><div>${s.games.length}</div><p>Game names are on your phone</p>` : '';
 }
 
 fetch(api('/state')).then((r) => {
