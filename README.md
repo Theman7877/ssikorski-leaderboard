@@ -6,7 +6,8 @@ Runs on Cloudflare Workers: static pages plus one Durable Object per event for r
 
 ## How it works
 
-1. Open the site on the TV and press **Start a new event**. The TV goes to `/<code>/tv`: a ranked board with each game's points plus a total, and a QR code.
+1. Open the site and choose how you're playing. **Show it on a TV** makes that screen the big board with a QR code. **I'm hosting from this device** (a computer or phone) makes you the host straight away, with an *Invite players & TV* section that has a copy-able link, a QR code and a link to open the TV board any time.
+   The TV goes to `/<code>/tv`: a ranked board with each game's points plus a total, and a QR code.
 2. Guests scan the QR, which is just `yoursite.com/<code>` (6 characters). They can **join** with a name, or tap **Just watch the leaderboard** for a live read-only view. **The first person to join becomes the host** and gets the host panel.
 3. Host: type a game name and press **Add**, then enter each player's points and **Save points**. The TV updates live. Games can be renamed or deleted and points edited any time.
 4. Host can also **add a player** by name with no phone needed. If that person later joins with the same name, they are linked to the existing entry and keep their points. Players can be removed.

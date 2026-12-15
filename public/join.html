@@ -8,6 +8,7 @@
 </head>
 <body>
 <div class="phone" id="app"></div>
+<script src="/vendor/qrcode.js"></script>
 <script src="/live.js"></script>
 <script>
 const app = document.getElementById('app');
@@ -103,6 +104,15 @@ function hostView() {
       </div></details>`;
   };
   app.innerHTML = `<h1>Host panel <span class="pill">HOST</span></h1>
+    <details class="game invite" ${openGames.has('invite') ? 'open' : ''}>
+      <summary><span class="gname">Invite players &amp; TV</span><span class="meta">link · QR</span></summary>
+      <div class="gbody" style="text-align:center">
+        <p class="hint">Players open this link, or scan the code, to join:</p>
+        <div class="linkbox" id="joinlink">${esc(location.origin + '/' + code)}</div>
+        <button class="btn" id="copy" style="margin:6px 0 12px">Copy link</button>
+        <div class="qrbox" id="qrbox"></div>
+        <p><a class="btn ghost" href="/${code}/tv" target="_blank" rel="noopener">Open the TV board ↗</a></p>
+      </div></details>
     <h2>Games (${state.games.length})</h2>
     <div class="inline"><input id="gname" data-key="gname" type="text" placeholder="New game name, e.g. Trivia Round 1" maxlength="60" autocomplete="off" value="${esc(drafts.gname || '')}"><button class="btn" id="addg">Add</button></div>
     <p class="err" id="err"></p>
@@ -116,6 +126,15 @@ function hostView() {
     <p><button class="btn ghost" id="end">End event now</button></p>`;
 
   const err = (m) => (document.getElementById('err').textContent = m);
+  const invite = app.querySelector('details.invite');
+  invite.addEventListener('toggle', () => (invite.open ? openGames.add('invite') : openGames.delete('invite')));
+  const joinUrl = location.origin + '/' + code;
+  const q = qrcode(0, 'M'); q.addData(joinUrl); q.make();
+  document.getElementById('qrbox').innerHTML = q.createSvgTag({ scalable: true });
+  document.getElementById('copy').onclick = async (e) => {
+    try { await navigator.clipboard.writeText(joinUrl); e.target.textContent = 'Copied!'; }
+    catch { prompt('Copy this link', joinUrl); }
+  };
   app.querySelectorAll('input[data-key]').forEach((i) => i.addEventListener('input', () => (drafts[i.dataset.key] = i.value)));
 
   const addGame = async () => {
@@ -133,7 +152,7 @@ function hostView() {
   document.getElementById('gname').onkeydown = (e) => { if (e.key === 'Enter') addGame(); };
   document.getElementById('pname').onkeydown = (e) => { if (e.key === 'Enter') addPlayer(); };
 
-  app.querySelectorAll('details.game').forEach((card) => {
+  app.querySelectorAll('details.game[data-g]').forEach((card) => {
     const gid = card.dataset.g;
     card.addEventListener('toggle', () => (card.open ? openGames.add(gid) : openGames.delete(gid)));
     card.querySelector('[data-act=save]').onclick = async () => {

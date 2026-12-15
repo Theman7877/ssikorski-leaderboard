@@ -9,19 +9,22 @@
 <body>
 <div class="phone" style="text-align:center;padding-top:15vh">
   <h1 style="font-size:40px">🏆 Leaderboard</h1>
-  <p class="hint">Open this on the TV. It creates a board with a QR code; the first person to scan and join becomes the host.</p>
+  <p class="hint">How are you playing?</p>
   <p class="err" id="err"></p>
-  <button class="btn" id="go" style="font-size:20px;padding:16px 28px">Start a new event</button>
+  <p><button class="btn" data-mode="tv" style="font-size:20px;padding:16px 28px;width:100%;max-width:380px">📺 Show it on a TV</button><br>
+    <span class="hint">This screen becomes the big board with a QR code. The first person to scan and join is the host.</span></p>
+  <p style="margin-top:28px"><button class="btn" data-mode="host" style="font-size:20px;padding:16px 28px;width:100%;max-width:380px;background:#2f8f5b">🎮 I'm hosting from this device</button><br>
+    <span class="hint">You join as the host right now and run the game from here. You get a link and QR code to invite players, and can open the TV board any time.</span></p>
 </div>
 <script>
-document.getElementById('go').onclick = async () => {
+document.querySelectorAll('[data-mode]').forEach((b) => (b.onclick = async () => {
   try {
     const r = await fetch('/api/events', { method: 'POST' });
     const j = await r.json();
     if (!r.ok) throw new Error(j.error);
-    location.href = '/' + j.code + '/tv';
+    location.href = '/' + j.code + (b.dataset.mode === 'tv' ? '/tv' : ''); // phones/computers use /<code>, the TV uses /<code>/tv
   } catch (e) { document.getElementById('err').textContent = e.message || 'Could not start.'; }
-};
+}));
 </script>
 </body>
 </html>

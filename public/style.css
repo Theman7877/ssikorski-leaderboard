@@ -72,3 +72,6 @@ details.game .gactions { display: flex; justify-content: space-between; margin-t
 .gnum { display: inline-block; min-width: 1.6em; height: 1.6em; line-height: 1.6em; text-align: center; margin-right: 8px; border-radius: 6px; background: var(--line); color: var(--text); font-size: .85em; font-weight: 700; }
 .gkey .grow { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .gkey .grow .gnum { margin-right: 0; flex: none; }
+.linkbox { background: #0c0f20; border: 1px solid var(--line); border-radius: 10px; padding: 10px; word-break: break-all; font-size: 15px; }
+.qrbox { background: #fff; padding: 12px; border-radius: 12px; max-width: 240px; margin: 0 auto 12px; }
+.qrbox svg { width: 100%; height: auto; display: block; }
