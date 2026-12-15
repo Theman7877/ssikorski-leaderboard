@@ -64,3 +64,5 @@ details.game .gname { flex: 1; }
 details.game .meta { color: var(--dim); font-size: 13px; font-weight: 400; }
 details.game .gbody { padding: 0 14px 14px; }
 details.game .gactions { display: flex; justify-content: space-between; margin-top: 6px; }
+.claims { display: flex; flex-wrap: wrap; gap: 8px; }
+.btn.claim { background: #2f8f5b; }

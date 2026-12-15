@@ -68,6 +68,16 @@ const call = async (m, u, b, t) => {
     const claim = (await call('POST', E + '/join', { name: 'Cara' })).j;
     assert.equal(claim.id, cara.id, 'claiming a host-added name keeps its points');
     assert.equal((await call('POST', E + '/join', { name: 'Cara' })).s, 409, 'cannot claim twice');
+    // "Claim my name": pick a host-added person from the list
+    await call('POST', E + '/players', { name: 'Dan' }, a.token);
+    const dan = (await call('GET', E + '/state')).j.players.find((p) => p.name === 'Dan');
+    assert.equal(dan.claimable, true, 'host-added names are listed for claiming');
+    assert.equal((await call('GET', E + '/state')).j.players.find((p) => p.name === 'Cara').claimable, false, 'claimed names are no longer listed');
+    const dc = await call('POST', E + '/join', { claim: dan.id });
+    assert.equal(dc.j.id, dan.id, 'claim by id');
+    assert.equal((await call('GET', E + '/me', null, dc.j.token)).j.name, 'Dan');
+    assert.equal((await call('POST', E + '/join', { claim: dan.id })).s, 409, 'cannot claim twice');
+    assert.equal((await call('POST', E + '/join', { claim: a.id })).s, 409, 'cannot claim a player who joined themselves');
     await call('DELETE', E + '/games/' + g2.id, null, a.token);
     assert.equal((await call('GET', E + '/state')).j.players.find((p) => p.name === 'Alice').score, 5);
     assert((await call('GET', E + '/info')).j.joinUrl.endsWith('/e/' + code + '/join'));

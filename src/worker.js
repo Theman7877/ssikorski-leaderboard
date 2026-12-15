@@ -105,7 +105,7 @@ export class LeaderboardEvent extends DurableObject {
       endedAt: ev.endedAt,
       expiresAt: ev.endedAt ? ev.endedAt + this.RETAIN_MS : null,
       idleHours: this.IDLE_MS / H,
-      players: ev.players.map((p) => ({ id: p.id, name: p.name, score: score(p.id) })),
+      players: ev.players.map((p) => ({ id: p.id, name: p.name, score: score(p.id), claimable: !!(p.manual && !p.token) })),
       games: ev.games.map((g) => ({ id: g.id, name: g.name, awards: g.awards })),
     };
   }
@@ -161,7 +161,15 @@ export class LeaderboardEvent extends DurableObject {
     if (req.method !== 'GET' && ev.endedAt) return json({ error: 'This event has ended.' }, 409);
 
     if (route === 'POST /join') {
-      const n = cleanName((await body()).name, 24);
+      const b = await body();
+      if (b.claim) { // "Claim my name": pick someone the host already added
+        const mine = ev.players.find((p) => p.id === b.claim);
+        if (!mine || !mine.manual || mine.token) return json({ error: 'That name was just claimed. Pick another or enter your own.' }, 409);
+        mine.token = hex(16);
+        await this.changed();
+        return json({ id: mine.id, token: mine.token, host: mine.id === ev.hostId });
+      }
+      const n = cleanName(b.name, 24);
       if (!n) return json({ error: 'Enter a name.' }, 400);
       const same = ev.players.find((p) => p.name.toLowerCase() === n.toLowerCase());
       if (same && same.manual && !same.token) { // host added this name; the person is claiming it by scanning in

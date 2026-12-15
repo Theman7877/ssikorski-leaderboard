@@ -51,18 +51,27 @@ function watchView() {
 }
 
 function joinView() {
+  const claimable = state.players.filter((p) => p.claimable);
   app.innerHTML = `<h1>Join the game</h1>
+    ${claimable.length ? `<h2 style="margin-top:0">Claim my name</h2>
+      <p class="hint">The host already added some names. Tap yours:</p>
+      <div class="card claims">${claimable.map((p) => `<button class="btn claim" data-claim="${p.id}">${esc(p.name)}</button>`).join('')}</div>
+      <h2>Not listed? Enter a new name</h2>` : ''}
     <div class="card"><input id="name" type="text" placeholder="Your name" maxlength="24" autocomplete="off">
     <p class="err" id="err"></p><button class="btn" id="go" style="width:100%">Join</button></div>
     <p style="text-align:center"><button class="btn ghost" id="watch">Just watch the leaderboard</button></p>`;
   document.getElementById('watch').onclick = () => { watching = true; render(); };
-  const go = async () => {
+  const submit = async (payload) => {
     try {
-      const r = await api('POST', A('/join'), { name: document.getElementById('name').value });
+      const r = await api('POST', A('/join'), payload);
       token = r.token; localStorage.setItem(KEY, token);
       await boot();
     } catch (e) { document.getElementById('err').textContent = e.message; }
   };
+  app.querySelectorAll('[data-claim]').forEach((b) => (b.onclick = async () => {
+    try { await submit({ claim: b.dataset.claim }); } catch {}
+  }));
+  const go = () => submit({ name: document.getElementById('name').value });
   document.getElementById('go').onclick = go;
   document.getElementById('name').onkeydown = (e) => { if (e.key === 'Enter') go(); };
 }
