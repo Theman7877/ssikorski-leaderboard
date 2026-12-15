@@ -4,37 +4,61 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Leaderboard</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <div class="tv">
   <main>
-    <h1>🏆 Leaderboard</h1>
+    <h1 id="title">🏆 Leaderboard</h1>
+    <p class="banner" id="banner" hidden></p>
     <div id="rows"></div>
   </main>
   <aside class="side">
-    <div class="qr" id="qr"></div>
-    <p>Scan to join</p>
-    <p id="url"></p>
+    <div id="joinbox">
+      <div class="qr" id="qr"></div>
+      <p>Scan to join</p>
+      <p id="url"></p>
+    </div>
     <div class="last" id="last"></div>
   </aside>
 </div>
-<script src="vendor/qrcode.js"></script>
+<script src="/vendor/qrcode.js"></script>
 <script>
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
+const code = location.pathname.split('/')[2];
+const api = (p) => `/api/e/${code}${p}`;
+
 // Join URL must be reachable from phones, so don't use "localhost" if the TV opened it that way.
-fetch('/api/info').then((r) => r.json()).then(({ joinUrl }) => {
-  const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
-  const url = local ? joinUrl : location.origin + '/join.html';
-  const qr = qrcode(0, 'M');
-  qr.addData(url);
-  qr.make();
-  document.getElementById('qr').innerHTML = qr.createSvgTag({ scalable: true });
-  document.getElementById('url').textContent = url.replace(/^https?:\/\//, '');
-});
+let qrDone = false;
+function drawQr() {
+  if (qrDone) return;
+  qrDone = true;
+  fetch(api('/info')).then((r) => r.json()).then(({ joinUrl }) => {
+    const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+    const url = local ? joinUrl : location.origin + `/e/${code}/join`;
+    const qr = qrcode(0, 'M');
+    qr.addData(url);
+    qr.make();
+    document.getElementById('qr').innerHTML = qr.createSvgTag({ scalable: true });
+    document.getElementById('url').textContent = url.replace(/^https?:\/\//, '');
+  });
+}
+
+function gone() {
+  document.getElementById('rows').innerHTML = '<div class="empty">This leaderboard has expired or does not exist.</div>';
+  document.getElementById('joinbox').innerHTML = '<a class="btn" href="/">Start a new event</a>';
+  document.getElementById('last').innerHTML = '';
+  document.getElementById('banner').hidden = true;
+}
 
 function render(s) {
+  document.getElementById('title').textContent = s.ended ? '🏁 Final results' : '🏆 Leaderboard';
+  const banner = document.getElementById('banner');
+  banner.hidden = !s.ended;
+  if (s.ended) banner.textContent = 'This event has ended. Results stay viewable until ' + new Date(s.expiresAt).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' }) + '.';
+  if (s.ended) document.getElementById('joinbox').innerHTML = '<a class="btn" href="/">Start a new event</a>';
+  else drawQr();
   const players = [...s.players].sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
   const rows = document.getElementById('rows');
   if (!players.length) {
@@ -58,8 +82,12 @@ function render(s) {
     ? '<h3>Games played</h3>' + last.map((g) => `<div>${esc(g.name)}</div>`).join('') : '';
 }
 
-const es = new EventSource('/api/events');
-es.onmessage = (e) => render(JSON.parse(e.data));
+fetch(api('/state')).then((r) => {
+  if (!r.ok) return gone();
+  const es = new EventSource(api('/events'));
+  es.onmessage = (e) => render(JSON.parse(e.data));
+  es.addEventListener('gone', () => { es.close(); gone(); });
+});
 </script>
 </body>
 </html>

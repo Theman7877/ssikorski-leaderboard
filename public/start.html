@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Leaderboard</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="phone" style="text-align:center;padding-top:15vh">
+  <h1 style="font-size:40px">🏆 Leaderboard</h1>
+  <p class="hint">Open this on the TV. It creates a board with a QR code; the first person to scan and join becomes the host.</p>
+  <p class="err" id="err"></p>
+  <button class="btn" id="go" style="font-size:20px;padding:16px 28px">Start a new event</button>
+</div>
+<script>
+document.getElementById('go').onclick = async () => {
+  try {
+    const r = await fetch('/api/events', { method: 'POST' });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error);
+    location.href = '/e/' + j.code;
+  } catch (e) { document.getElementById('err').textContent = e.message || 'Could not start.'; }
+};
+</script>
+</body>
+</html>

@@ -1,4 +1,6 @@
-// Zero-dependency leaderboard server. State lives in memory and is saved to data.json.
+// Zero-dependency leaderboard server. Each event has its own code/link, its own host, and a lifecycle:
+//   live  ->  ended (read-only, viewable)  ->  deleted
+// State lives in memory and is saved to data.json.
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -9,35 +11,85 @@ const PORT = process.env.PORT || 3000;
 const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, 'data.json');
 const PUBLIC = path.join(__dirname, 'public');
 
-let state = { hostId: null, players: [], games: [] };
-try { state = { ...state, ...JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')) }; } catch {}
+const H = 36e5;
+const IDLE_MS = (Number(process.env.IDLE_HOURS) || 6) * H;      // auto-end after this long with no activity
+const MAX_MS = (Number(process.env.MAX_HOURS) || 24) * H;       // hard cap on a live event's length
+const RETAIN_MS = (Number(process.env.RETAIN_DAYS) || 7) * 24 * H; // ended events stay viewable this long
+const SWEEP_MS = Number(process.env.SWEEP_MS) || 60000;
+const MAX_EVENTS = 500;
 
-const id = () => crypto.randomBytes(6).toString('hex');
-const token = () => crypto.randomBytes(16).toString('hex');
+let state = { events: {} };
+try {
+  const loaded = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
+  if (loaded.events) state = loaded;
+  else if (loaded.players) { // migrate the old single-event format
+    const now = Date.now();
+    state.events.legacy = { code: 'legacy', createdAt: now, lastActivity: now, endedAt: null, hostId: loaded.hostId, players: loaded.players, games: loaded.games };
+  }
+} catch {}
+
+const rid = () => crypto.randomBytes(6).toString('hex');
+const ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789'; // no look-alike characters
+function newCode() {
+  for (;;) {
+    let c = '';
+    for (const b of crypto.randomBytes(6)) c += ALPHABET[b % ALPHABET.length];
+    if (!state.events[c]) return c;
+  }
+}
+
 let saveTimer;
 function save() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => fs.writeFile(DATA_FILE, JSON.stringify(state), () => {}), 100);
 }
 
-const scoreOf = (pid) => state.games.reduce((s, g) => s + (g.awards[pid] || 0), 0);
+const scoreOf = (ev, pid) => ev.games.reduce((s, g) => s + (g.awards[pid] || 0), 0);
 
 // Public view: never includes tokens.
-function view() {
-  const players = state.players.map((p) => ({ id: p.id, name: p.name, score: scoreOf(p.id) }));
+function view(ev) {
   return {
-    hostId: state.hostId,
-    players,
-    games: state.games.map((g) => ({ id: g.id, name: g.name, awards: g.awards })),
+    code: ev.code,
+    hostId: ev.hostId,
+    ended: !!ev.endedAt,
+    endedAt: ev.endedAt,
+    expiresAt: ev.endedAt ? ev.endedAt + RETAIN_MS : null,
+    idleHours: IDLE_MS / H,
+    players: ev.players.map((p) => ({ id: p.id, name: p.name, score: scoreOf(ev, p.id) })),
+    games: ev.games.map((g) => ({ id: g.id, name: g.name, awards: g.awards })),
   };
 }
 
-const clients = new Set();
-function broadcast() {
-  const msg = `data: ${JSON.stringify(view())}\n\n`;
-  for (const c of clients) c.write(msg);
+const clients = new Map(); // code -> Set of SSE responses
+function broadcast(ev) {
+  const msg = `data: ${JSON.stringify(view(ev))}\n\n`;
+  for (const c of clients.get(ev.code) || []) c.write(msg);
 }
-function changed() { save(); broadcast(); }
+function changed(ev, activity = true) {
+  if (activity) ev.lastActivity = Date.now();
+  save();
+  broadcast(ev);
+}
+
+// Lifecycle: end idle/over-long events, delete expired ones.
+function sweep(now = Date.now()) {
+  let dirty = false;
+  for (const ev of Object.values(state.events)) {
+    if (!ev.endedAt) {
+      const t = Math.min(ev.lastActivity + IDLE_MS, ev.createdAt + MAX_MS);
+      if (now >= t) { ev.endedAt = t; dirty = true; broadcast(ev); }
+    }
+    if (ev.endedAt && now - ev.endedAt >= RETAIN_MS) {
+      for (const c of clients.get(ev.code) || []) { c.write('event: gone\ndata: {}\n\n'); c.end(); }
+      clients.delete(ev.code);
+      delete state.events[ev.code];
+      dirty = true;
+    }
+  }
+  if (dirty) save();
+}
+sweep();
+setInterval(sweep, SWEEP_MS).unref();
 
 function lanUrl() {
   if (process.env.PUBLIC_URL) return process.env.PUBLIC_URL.replace(/\/$/, '');
@@ -63,65 +115,99 @@ const send = (res, code, obj) => {
   res.end(JSON.stringify(obj));
 };
 
-const playerFor = (req) => {
-  const t = req.headers['x-token'];
-  return t ? state.players.find((p) => p.token === t) : null;
-};
-const isHost = (req) => { const p = playerFor(req); return !!p && p.id === state.hostId; };
-
 async function api(req, res, url) {
-  const route = `${req.method} ${url.pathname}`;
+  if (req.method === 'POST' && url.pathname === '/api/events') {
+    sweep();
+    if (Object.keys(state.events).length >= MAX_EVENTS) return send(res, 503, { error: 'Too many events right now.' });
+    const now = Date.now();
+    const ev = { code: newCode(), createdAt: now, lastActivity: now, endedAt: null, hostId: null, players: [], games: [] };
+    state.events[ev.code] = ev;
+    save();
+    return send(res, 200, { code: ev.code });
+  }
 
-  if (route === 'GET /api/events') {
+  const m0 = url.pathname.match(/^\/api\/e\/(\w+)(\/.*)?$/);
+  if (!m0) return send(res, 404, { error: 'Not found.' });
+  sweep();
+  const ev = state.events[m0[1]];
+  if (!ev) return send(res, 404, { error: 'This leaderboard has expired or does not exist.' });
+  const sub = m0[2] || '';
+  const route = `${req.method} ${sub}`;
+
+  const token = req.headers['x-token'];
+  const me = token ? ev.players.find((p) => p.token === token) : null;
+  const isHost = !!me && me.id === ev.hostId;
+
+  if (route === 'GET /events') {
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
-    res.write(`data: ${JSON.stringify(view())}\n\n`);
-    clients.add(res);
+    res.write(`data: ${JSON.stringify(view(ev))}\n\n`);
+    if (!clients.has(ev.code)) clients.set(ev.code, new Set());
+    clients.get(ev.code).add(res);
     const ping = setInterval(() => res.write(': ping\n\n'), 25000);
-    req.on('close', () => { clients.delete(res); clearInterval(ping); });
+    req.on('close', () => { clients.get(ev.code)?.delete(res); clearInterval(ping); });
     return;
   }
-  if (route === 'GET /api/state') return send(res, 200, view());
-  if (route === 'GET /api/info') return send(res, 200, { joinUrl: lanUrl() + '/join.html' });
-
-  if (route === 'POST /api/join') {
-    const { name } = await body(req);
-    const n = cleanName(name, 24);
-    if (!n) return send(res, 400, { error: 'Enter a name.' });
-    if (state.players.some((p) => p.name.toLowerCase() === n.toLowerCase()))
-      return send(res, 409, { error: 'That name is taken.' });
-    const p = { id: id(), name: n, token: token() };
-    state.players.push(p);
-    if (!state.hostId) state.hostId = p.id; // first person in is the host
-    changed();
-    return send(res, 200, { id: p.id, token: p.token, host: p.id === state.hostId });
+  if (route === 'GET /state') return send(res, 200, view(ev));
+  if (route === 'GET /info') return send(res, 200, { joinUrl: `${lanUrl()}/e/${ev.code}/join` });
+  if (route === 'GET /me') {
+    if (!me) return send(res, 401, { error: 'Not joined.' });
+    return send(res, 200, { id: me.id, name: me.name, host: isHost });
   }
 
-  if (route === 'GET /api/me') {
-    const p = playerFor(req);
-    if (!p) return send(res, 401, { error: 'Not joined.' });
-    return send(res, 200, { id: p.id, name: p.name, host: p.id === state.hostId });
+  // Everything else changes the event, so it's closed once the event has ended.
+  if (req.method !== 'GET' && ev.endedAt) return send(res, 409, { error: 'This event has ended.' });
+
+  if (route === 'POST /join') {
+    const n = cleanName((await body(req)).name, 24);
+    if (!n) return send(res, 400, { error: 'Enter a name.' });
+    const same = ev.players.find((p) => p.name.toLowerCase() === n.toLowerCase());
+    if (same && same.manual && !same.token) { // host added this name; the person is claiming it by scanning in
+      same.token = rid() + rid();
+      changed(ev);
+      return send(res, 200, { id: same.id, token: same.token, host: same.id === ev.hostId });
+    }
+    if (same) return send(res, 409, { error: 'That name is taken.' });
+    const p = { id: rid(), name: n, token: rid() + rid() };
+    ev.players.push(p);
+    if (!ev.hostId) ev.hostId = p.id; // first person in is the host
+    changed(ev);
+    return send(res, 200, { id: p.id, token: p.token, host: p.id === ev.hostId });
   }
 
   // Everything below is host-only.
-  if (!isHost(req)) return send(res, 403, { error: 'Host only.' });
+  if (!isHost) return send(res, 403, { error: 'Host only.' });
 
-  if (route === 'POST /api/games') {
-    const { name } = await body(req);
-    const n = cleanName(name, 60);
+  if (route === 'POST /games') {
+    const n = cleanName((await body(req)).name, 60);
     if (!n) return send(res, 400, { error: 'Enter a game name.' });
-    const g = { id: id(), name: n, awards: {} };
-    state.games.push(g);
-    changed();
+    const g = { id: rid(), name: n, awards: {} };
+    ev.games.push(g);
+    changed(ev);
     return send(res, 200, { id: g.id });
   }
 
+  if (route === 'POST /players') { // host adds someone who doesn't scan in
+    const n = cleanName((await body(req)).name, 24);
+    if (!n) return send(res, 400, { error: 'Enter a name.' });
+    if (ev.players.some((p) => p.name.toLowerCase() === n.toLowerCase())) return send(res, 409, { error: 'That name is already on the board.' });
+    ev.players.push({ id: rid(), name: n, manual: true });
+    changed(ev);
+    return send(res, 200, {});
+  }
+
+  if (route === 'POST /end') {
+    ev.endedAt = Date.now();
+    changed(ev, false);
+    return send(res, 200, {});
+  }
+
   let m;
-  if ((m = url.pathname.match(/^\/api\/games\/(\w+)$/))) {
-    const g = state.games.find((x) => x.id === m[1]);
+  if ((m = sub.match(/^\/games\/(\w+)$/))) {
+    const g = ev.games.find((x) => x.id === m[1]);
     if (!g) return send(res, 404, { error: 'No such game.' });
     if (req.method === 'DELETE') {
-      state.games = state.games.filter((x) => x !== g);
-      changed();
+      ev.games = ev.games.filter((x) => x !== g);
+      changed(ev);
       return send(res, 200, {});
     }
     if (req.method === 'PUT') {
@@ -129,27 +215,21 @@ async function api(req, res, url) {
       if (b.name !== undefined) { const n = cleanName(b.name, 60); if (n) g.name = n; }
       if (b.awards && typeof b.awards === 'object') {
         for (const [pid, pts] of Object.entries(b.awards)) {
-          if (!state.players.some((p) => p.id === pid)) continue;
+          if (!ev.players.some((p) => p.id === pid)) continue;
           if (pts === '' || pts === null) delete g.awards[pid];
           else g.awards[pid] = num(pts);
         }
       }
-      changed();
+      changed(ev);
       return send(res, 200, {});
     }
   }
 
-  if ((m = url.pathname.match(/^\/api\/players\/(\w+)$/)) && req.method === 'DELETE') {
-    if (m[1] === state.hostId) return send(res, 400, { error: "Can't remove the host." });
-    state.players = state.players.filter((p) => p.id !== m[1]);
-    for (const g of state.games) delete g.awards[m[1]];
-    changed();
-    return send(res, 200, {});
-  }
-
-  if (route === 'POST /api/reset') {
-    state = { hostId: null, players: [], games: [] };
-    changed();
+  if ((m = sub.match(/^\/players\/(\w+)$/)) && req.method === 'DELETE') {
+    if (m[1] === ev.hostId) return send(res, 400, { error: "Can't remove the host." });
+    ev.players = ev.players.filter((p) => p.id !== m[1]);
+    for (const g of ev.games) delete g.awards[m[1]];
+    changed(ev);
     return send(res, 200, {});
   }
 
@@ -161,8 +241,11 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   if (url.pathname.startsWith('/api/')) return api(req, res, url).catch(() => send(res, 500, { error: 'Server error.' }));
-  let p = url.pathname === '/' ? '/index.html' : url.pathname;
-  if (p === '/join') p = '/join.html';
+  let p = url.pathname;
+  let m;
+  if (p === '/') p = '/start.html';
+  else if ((m = p.match(/^\/e\/\w+\/?$/))) p = '/index.html';          // TV board
+  else if ((m = p.match(/^\/e\/\w+\/join\/?$/))) p = '/join.html';     // phones
   const file = path.normalize(path.join(PUBLIC, p));
   if (!file.startsWith(PUBLIC + path.sep)) { res.writeHead(403); return res.end(); }
   fs.readFile(file, (err, data) => {
@@ -174,8 +257,8 @@ const server = http.createServer(async (req, res) => {
 
 if (require.main === module) {
   server.listen(PORT, () => {
-    console.log(`TV board:  http://localhost:${PORT}/`);
-    console.log(`Join URL:  ${lanUrl()}/join.html  (shown as a QR code on the TV)`);
+    console.log(`Start an event: http://localhost:${PORT}/`);
+    console.log(`Idle timeout ${IDLE_MS / H}h, max ${MAX_MS / H}h, kept ${RETAIN_MS / 24 / H} days after ending.`);
   });
 }
 module.exports = server;

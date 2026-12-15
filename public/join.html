@@ -4,15 +4,19 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Join the game</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <div class="phone" id="app"></div>
 <script>
 const app = document.getElementById('app');
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-let token = localStorage.getItem('lb-token');
+const code = location.pathname.split('/')[2];
+const KEY = 'lb-token-' + code;
+const A = (p) => `/api/e/${code}${p}`;
+let token = localStorage.getItem(KEY);
 let me = null, state = { players: [], games: [], hostId: null };
+let watching = false; // viewing without joining
 let editing = false; // true while the host is typing, so live updates don't wipe inputs
 
 async function api(method, url, data) {
@@ -26,14 +30,36 @@ async function api(method, url, data) {
   return j;
 }
 
+// Full standings: rank, name, points per game, total. Scrolls sideways if there are many games.
+function boardTable() {
+  const sorted = [...state.players].sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+  if (!sorted.length) return '<div class="card hint">No players yet.</div>';
+  let rank = 0, prev = null;
+  return `<div class="tblwrap"><table class="tbl"><thead><tr><th></th><th>Player</th>${
+    state.games.map((g) => `<th class="num">${esc(g.name)}</th>`).join('')}<th class="num">Total</th></tr></thead><tbody>${
+    sorted.map((p, i) => {
+      if (p.score !== prev) { rank = i + 1; prev = p.score; }
+      return `<tr class="${me && p.id === me.id ? 'me' : ''}"><td>${rank}</td><td>${esc(p.name)}${p.id === state.hostId ? ' 🎤' : ''}${me && p.id === me.id ? ' (you)' : ''}</td>${
+        state.games.map((g) => `<td class="num dim">${g.awards[p.id] ?? '–'}</td>`).join('')}<td class="num"><strong>${p.score}</strong></td></tr>`;
+    }).join('')}</tbody></table></div>`;
+}
+
+function watchView() {
+  app.innerHTML = `<h1>🏆 Leaderboard</h1>${boardTable()}
+    <p><button class="btn ghost" id="back">Join the game instead</button></p>`;
+  document.getElementById('back').onclick = () => { watching = false; render(); };
+}
+
 function joinView() {
   app.innerHTML = `<h1>Join the game</h1>
     <div class="card"><input id="name" type="text" placeholder="Your name" maxlength="24" autocomplete="off">
-    <p class="err" id="err"></p><button class="btn" id="go" style="width:100%">Join</button></div>`;
+    <p class="err" id="err"></p><button class="btn" id="go" style="width:100%">Join</button></div>
+    <p style="text-align:center"><button class="btn ghost" id="watch">Just watch the leaderboard</button></p>`;
+  document.getElementById('watch').onclick = () => { watching = true; render(); };
   const go = async () => {
     try {
-      const r = await api('POST', '/api/join', { name: document.getElementById('name').value });
-      token = r.token; localStorage.setItem('lb-token', token);
+      const r = await api('POST', A('/join'), { name: document.getElementById('name').value });
+      token = r.token; localStorage.setItem(KEY, token);
       await boot();
     } catch (e) { document.getElementById('err').textContent = e.message; }
   };
@@ -42,10 +68,8 @@ function joinView() {
 }
 
 function playerView() {
-  const sorted = [...state.players].sort((a, b) => b.score - a.score);
   app.innerHTML = `<h1>Hi ${esc(me.name)}!</h1>
-    <p class="hint">You're in. Watch the TV for the big board — here's the current standing.</p>
-    <div class="card">${sorted.map((p, i) => `<div class="lb"><span>${i + 1}. ${esc(p.name)}${p.id === me.id ? ' (you)' : ''}</span><strong>${p.score}</strong></div>`).join('')}</div>`;
+    <p class="hint">You're in. This updates live as points are awarded.</p>${boardTable()}`;
 }
 
 function hostView() {
@@ -54,6 +78,9 @@ function hostView() {
     <h2>Add a game</h2>
     <div class="inline"><input id="gname" type="text" placeholder="Game name, e.g. Trivia Round 1" maxlength="60" autocomplete="off"><button class="btn" id="addg">Add</button></div>
     <p class="err" id="err"></p>
+    <h2>Add a player</h2>
+    <div class="inline"><input id="pname" type="text" placeholder="Name (no phone needed)" maxlength="24" autocomplete="off"><button class="btn" id="addp">Add</button></div>
+    <p class="hint">Players you add show up on the board and can get points. If they scan in later with the same name, they're linked to this entry.</p>
     <h2>Games &amp; points</h2>
     ${state.games.length ? '' : '<p class="hint">No games yet. Add one above, then award points after it\'s played.</p>'}
     ${[...state.games].reverse().map((g) => `
@@ -67,13 +94,20 @@ function hostView() {
     <h2>Players</h2>
     <div class="card">${players.map((p) => `<div class="lb"><span>${esc(p.name)}${p.id === me.id ? ' 🎤' : ''}</span>
       <span><strong>${p.score}</strong> ${p.id === me.id ? '' : `<button class="mini" data-rm="${p.id}">Remove</button>`}</span></div>`).join('')}</div>
-    <p style="margin-top:30px"><button class="btn ghost" id="reset">Reset whole event</button></p>`;
+    <p class="hint" style="margin-top:30px">Ends by itself after ${state.idleHours} hours with no activity.</p>
+    <p><button class="btn ghost" id="end">End event now</button></p>`;
 
   const err = (m) => (document.getElementById('err').textContent = m);
   const addGame = async () => {
     const el = document.getElementById('gname');
-    try { await api('POST', '/api/games', { name: el.value }); el.value = ''; err(''); } catch (e) { err(e.message); }
+    try { await api('POST', A('/games'), { name: el.value }); el.value = ''; err(''); } catch (e) { err(e.message); }
   };
+  const addPlayer = async () => {
+    const el = document.getElementById('pname');
+    try { await api('POST', A('/players'), { name: el.value }); el.value = ''; err(''); el.focus(); } catch (e) { err(e.message); }
+  };
+  document.getElementById('addp').onclick = addPlayer;
+  document.getElementById('pname').onkeydown = (e) => e.key === 'Enter' && addPlayer();
   document.getElementById('addg').onclick = addGame;
   document.getElementById('gname').onkeydown = (e) => e.key === 'Enter' && addGame();
   app.querySelectorAll('[data-g]').forEach((card) => {
@@ -82,42 +116,52 @@ function hostView() {
     card.querySelector('[data-act=save]').onclick = async () => {
       const awards = {};
       card.querySelectorAll('input[data-p]').forEach((i) => (awards[i.dataset.p] = i.value));
-      try { await api('PUT', '/api/games/' + gid, { awards }); editing = false; render(); } catch (e) { err(e.message); }
+      try { await api('PUT', A('/games/') + gid, { awards }); editing = false; render(); } catch (e) { err(e.message); }
     };
     card.querySelector('[data-act=rename]').onclick = async () => {
       const n = prompt('Game name', state.games.find((g) => g.id === gid).name);
-      if (n) api('PUT', '/api/games/' + gid, { name: n }).catch((e) => err(e.message));
+      if (n) api('PUT', A('/games/') + gid, { name: n }).catch((e) => err(e.message));
     };
-    card.querySelector('[data-act=delg]').onclick = () => confirm('Delete this game and its points?') && api('DELETE', '/api/games/' + gid);
+    card.querySelector('[data-act=delg]').onclick = () => confirm('Delete this game and its points?') && api('DELETE', A('/games/') + gid);
   });
-  app.querySelectorAll('[data-rm]').forEach((b) => (b.onclick = () => confirm('Remove this player?') && api('DELETE', '/api/players/' + b.dataset.rm)));
-  document.getElementById('reset').onclick = async () => {
-    if (confirm('Erase all players and games? This cannot be undone.')) {
-      await api('POST', '/api/reset'); localStorage.removeItem('lb-token'); token = null; location.reload();
-    }
-  };
+  app.querySelectorAll('[data-rm]').forEach((b) => (b.onclick = () => confirm('Remove this player?') && api('DELETE', A('/players/') + b.dataset.rm)));
+  document.getElementById('end').onclick = () => confirm('End the event? The board becomes read-only final results.') && api('POST', A('/end')).catch((e) => err(e.message));
+}
+
+function finalView() {
+  const until = new Date(state.expiresAt).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
+  app.innerHTML = `<h1>🏁 Final results</h1><p class="hint">This event has ended. Results stay viewable until ${until}.</p>${boardTable()}
+    <p><a class="btn" href="/">Start a new event</a></p>`;
 }
 
 function render() {
-  if (!me) return joinView();
+  if (state.ended) return finalView();
+  if (!me) return watching ? watchView() : joinView();
   me.host = state.hostId === me.id;
   if (me.host) { if (!editing || !app.querySelector('#gname')) hostView(); } else playerView();
 }
 
+function goneView() {
+  app.innerHTML = '<h1>Not found</h1><p class="hint">This leaderboard has expired or does not exist.</p><p><a class="btn" href="/">Start a new event</a></p>';
+}
+
 async function boot() {
   me = null;
-  if (token) { try { me = await api('GET', '/api/me'); } catch { token = null; localStorage.removeItem('lb-token'); } }
+  try { state = await api('GET', A('/state')); } catch { return goneView(); }
+  if (token) { try { me = await api('GET', A('/me')); } catch { token = null; localStorage.removeItem(KEY); } }
   render();
-  if (me && !boot.live) {
+  if (!boot.live) {
     boot.live = true;
-    const es = new EventSource('/api/events');
+    const es = new EventSource(A('/events'));
     es.onmessage = (e) => {
       state = JSON.parse(e.data);
-      if (me && !state.players.some((p) => p.id === me.id)) { localStorage.removeItem('lb-token'); token = null; me = null; }
+      if (state.ended) return render();
+      if (me && !state.players.some((p) => p.id === me.id)) { localStorage.removeItem(KEY); token = null; me = null; }
       // Don't redraw under the host's fingers while they're typing points or a game name.
       if (document.activeElement && app.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') { editing = true; return; }
       render();
     };
+    es.addEventListener('gone', () => { es.close(); goneView(); });
   }
 }
 boot();
