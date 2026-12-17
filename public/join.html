@@ -31,23 +31,47 @@ async function api(method, url, data) {
   return j;
 }
 
+// Start times are entered as a clock time (HH:MM) and stored as a timestamp. If the time already passed more
+// than 12 hours ago it means tomorrow.
+function timeToTs(hhmm) {
+  if (!hhmm) return null;
+  const [h, m] = hhmm.split(':').map(Number);
+  const d = new Date();
+  d.setHours(h, m, 0, 0);
+  let t = d.getTime();
+  if (t < nowMs() - 12 * 36e5) t += 864e5;
+  return t;
+}
+const tsToTime = (ts) => (ts ? new Date(ts).toTimeString().slice(0, 5) : '');
+
+// "Next: Trivia in 12:34" bar, refreshed every second without redrawing the page.
+function nextHtml() {
+  const nx = nextGame(state);
+  if (!nx) return '';
+  return nx.now
+    ? `⏱ <b>${esc(nx.g.name)}</b> <span class="gnum">${nx.n}</span> is starting now!`
+    : `⏱ Next: <b>${esc(nx.g.name)}</b> <span class="gnum">${nx.n}</span> at ${fmtFull(nx.g.startsAt)} <span class="cd">${fmtCountdown(nx.ms)}</span>`;
+}
+const nextBar = () => { const h = nextHtml(); return `<div class="nextbar" id="nextbar" ${h ? '' : 'hidden'}>${h}</div>`; };
+setInterval(() => { const el = document.getElementById('nextbar'); if (el) { const h = nextHtml(); el.innerHTML = h; el.hidden = !h; } }, 1000);
+
 // Full standings: rank, name, points per game, total. Scrolls sideways if there are many games.
 function boardTable() {
   const sorted = [...state.players].sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
   if (!sorted.length) return '<div class="card hint">No players yet.</div>';
   let rank = 0, prev = null;
   return `<div class="tblwrap"><table class="tbl"><thead><tr><th></th><th>Player</th>${
-    state.games.map((g, i) => `<th class="num">${i + 1}</th>`).join('')}<th class="num">Total</th></tr></thead><tbody>${
+    state.games.map((g, i) => `<th class="num">${i + 1}${g.startsAt ? `<small>${fmtClock(g.startsAt)}</small>` : ''}</th>`).join('')}<th class="num">Total</th></tr></thead><tbody>${
     sorted.map((p, i) => {
       if (p.score !== prev) { rank = i + 1; prev = p.score; }
       return `<tr class="${me && p.id === me.id ? 'me' : ''}"><td>${rank}</td><td>${esc(p.name)}${p.id === state.hostId ? ' 🎤' : ''}${me && p.id === me.id ? ' (you)' : ''}</td>${
         state.games.map((g) => `<td class="num dim">${g.awards[p.id] ?? '–'}</td>`).join('')}<td class="num"><strong>${p.score}</strong></td></tr>`;
     }).join('')}</tbody></table></div>${state.games.length ? `<div class="card gkey"><strong>Games</strong>${
-      state.games.map((g, i) => `<div class="grow"><span>${esc(g.name)}</span><span class="gnum">${i + 1}</span></div>`).join('')}</div>` : ''}`;
+      state.games.map((g, i) => `<div class="grow"><span>${esc(g.name)}${g.startsAt ? ` <small class="when">${fmtFull(g.startsAt)}</small>` : ''}</span><span class="gnum">${i + 1}</span></div>`).join('')}</div>` : ''}`;
 }
 
 function watchView() {
-  app.innerHTML = `<h1>🏆 Leaderboard</h1>${boardTable()}
+  app.innerHTML = `<h1>🏆 Leaderboard</h1>${nextBar()}${boardTable()}
     <p><button class="btn ghost" id="back">Join the game instead</button></p>`;
   document.getElementById('back').onclick = () => { watching = false; render(); };
 }
@@ -80,7 +104,7 @@ function joinView() {
 
 function playerView() {
   app.innerHTML = `<h1>Hi ${esc(me.name)}!</h1>
-    <p class="hint">You're in. This updates live as points are awarded.</p>${boardTable()}`;
+    <p class="hint">You're in. This updates live as points are awarded.</p>${nextBar()}${boardTable()}`;
 }
 
 // Host panel. Games are a list; tap one to expand it, see every player and enter points.
@@ -94,8 +118,9 @@ function hostView() {
     const num = state.games.indexOf(g) + 1;
     const scored = players.filter((p) => g.awards[p.id] !== undefined).length;
     return `<details class="game" data-g="${g.id}" ${openGames.has(g.id) ? 'open' : ''}>
-      <summary><span class="gname"><span class="gnum">${num}</span>${esc(g.name)}</span><span class="meta">${scored}/${players.length} scored</span></summary>
+      <summary><span class="gname"><span class="gnum">${num}</span>${esc(g.name)}</span><span class="meta">${g.startsAt ? fmtFull(g.startsAt) + ' · ' : ''}${scored}/${players.length} scored</span></summary>
       <div class="gbody">
+        <label class="award"><span>Start time</span><input type="time" data-time="${g.id}" value="${tsToTime(g.startsAt)}"></label>
         ${players.length ? players.map((p) => `<label class="award"><span>${esc(p.name)}</span>
           <input type="number" inputmode="decimal" step="any" data-key="p:${g.id}:${p.id}" data-p="${p.id}" placeholder="0"
             value="${esc(drafts[`p:${g.id}:${p.id}`] ?? g.awards[p.id] ?? '')}"></label>`).join('') : '<p class="hint">No players yet. Add some below.</p>'}
@@ -103,7 +128,7 @@ function hostView() {
         <div class="gactions"><button class="mini" data-act="rename">Rename</button><button class="mini" data-act="delg">Delete game</button></div>
       </div></details>`;
   };
-  app.innerHTML = `<h1>Host panel <span class="pill">HOST</span></h1>
+  app.innerHTML = `<h1>Host panel <span class="pill">HOST</span></h1>${nextBar()}
     <details class="game invite" ${openGames.has('invite') ? 'open' : ''}>
       <summary><span class="gname">Invite players &amp; TV</span><span class="meta">link · QR</span></summary>
       <div class="gbody" style="text-align:center">
@@ -115,6 +140,7 @@ function hostView() {
       </div></details>
     <h2>Games (${state.games.length})</h2>
     <div class="inline"><input id="gname" data-key="gname" type="text" placeholder="New game name, e.g. Trivia Round 1" maxlength="60" autocomplete="off" value="${esc(drafts.gname || '')}"><button class="btn" id="addg">Add</button></div>
+    <label class="timerow"><span>Start time (optional)</span><input type="time" id="gtime" data-key="gtime" value="${esc(drafts.gtime || '')}"></label>
     <p class="err" id="err"></p>
     ${state.games.length ? [...state.games].reverse().map(gameCard).join('') : '<p class="hint">No games yet. Add one above, then tap it to enter points.</p>'}
     <h2>Players (${players.length})</h2>
@@ -139,8 +165,8 @@ function hostView() {
 
   const addGame = async () => {
     try {
-      const r = await api('POST', A('/games'), { name: document.getElementById('gname').value });
-      delete drafts.gname; openGames.add(r.id); render(); // new game opens so points can go in straight away
+      const r = await api('POST', A('/games'), { name: document.getElementById('gname').value, startsAt: timeToTs(document.getElementById('gtime').value) });
+      delete drafts.gname; delete drafts.gtime; openGames.add(r.id); render(); // new game opens so points can go in straight away
     } catch (e) { err(e.message); }
   };
   const addPlayer = async () => {
@@ -155,6 +181,8 @@ function hostView() {
   app.querySelectorAll('details.game[data-g]').forEach((card) => {
     const gid = card.dataset.g;
     card.addEventListener('toggle', () => (card.open ? openGames.add(gid) : openGames.delete(gid)));
+    card.querySelector('[data-time]').addEventListener('change', (e) =>
+      api('PUT', A('/games/') + gid, { startsAt: timeToTs(e.target.value) }).catch((er) => err(er.message)));
     card.querySelector('[data-act=save]').onclick = async () => {
       const awards = {};
       card.querySelectorAll('input[data-p]').forEach((i) => (awards[i.dataset.p] = i.value));

@@ -42,6 +42,7 @@ export default {
 };
 
 const cleanName = (s, max) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, max);
+const ts = (v) => { const n = Number(v); return v !== null && v !== '' && Number.isFinite(n) && n > 0 ? Math.round(n) : null; };
 const num = (v) => { const n = Number(v); return Number.isFinite(n) ? Math.round(n * 100) / 100 : 0; };
 
 export class LeaderboardEvent extends DurableObject {
@@ -67,7 +68,14 @@ export class LeaderboardEvent extends DurableObject {
   nextDue() {
     const ev = this.ev;
     if (!ev) return null;
-    return ev.endedAt ? ev.endedAt + this.RETAIN_MS : Math.min(ev.lastActivity + this.IDLE_MS, ev.createdAt + this.MAX_MS);
+    return ev.endedAt ? ev.endedAt + this.RETAIN_MS : this.idleDeadline();
+  }
+  // Idle clock starts from the last activity, or from the latest scheduled game start if that is later,
+  // so an event with games still on the schedule isn't ended early. The overall cap still applies.
+  idleDeadline() {
+    const ev = this.ev;
+    const last = Math.max(ev.lastActivity, ...ev.games.map((g) => g.startsAt || 0));
+    return Math.min(last + this.IDLE_MS, ev.createdAt + this.MAX_MS);
   }
   async persist() {
     if (!this.ev) return;
@@ -78,7 +86,7 @@ export class LeaderboardEvent extends DurableObject {
     const ev = this.ev;
     if (!ev) return;
     if (!ev.endedAt) {
-      const t = Math.min(ev.lastActivity + this.IDLE_MS, ev.createdAt + this.MAX_MS);
+      const t = this.idleDeadline();
       if (now >= t) { ev.endedAt = t; await this.persist(); this.broadcast(); }
     }
     if (ev.endedAt && now - ev.endedAt >= this.RETAIN_MS) {
@@ -100,13 +108,14 @@ export class LeaderboardEvent extends DurableObject {
     const score = (pid) => ev.games.reduce((s, g) => s + (g.awards[pid] || 0), 0);
     return {
       code: ev.code,
+      serverNow: Date.now(), // lets screens correct for a wrong clock when counting down
       hostId: ev.hostId,
       ended: !!ev.endedAt,
       endedAt: ev.endedAt,
       expiresAt: ev.endedAt ? ev.endedAt + this.RETAIN_MS : null,
       idleHours: this.IDLE_MS / H,
       players: ev.players.map((p) => ({ id: p.id, name: p.name, score: score(p.id), claimable: !!(p.manual && !p.token) })),
-      games: ev.games.map((g) => ({ id: g.id, name: g.name, awards: g.awards })),
+      games: ev.games.map((g) => ({ id: g.id, name: g.name, awards: g.awards, startsAt: g.startsAt || null })),
     };
   }
   broadcast() {
@@ -189,9 +198,10 @@ export class LeaderboardEvent extends DurableObject {
     if (!isHost) return json({ error: 'Host only.' }, 403);
 
     if (route === 'POST /games') {
-      const n = cleanName((await body()).name, 60);
+      const b = await body();
+      const n = cleanName(b.name, 60);
       if (!n) return json({ error: 'Enter a game name.' }, 400);
-      const g = { id: hex(6), name: n, awards: {} };
+      const g = { id: hex(6), name: n, awards: {}, startsAt: ts(b.startsAt) };
       ev.games.push(g);
       await this.changed();
       return json({ id: g.id });
@@ -224,6 +234,7 @@ export class LeaderboardEvent extends DurableObject {
       if (req.method === 'PUT') {
         const b = await body();
         if (b.name !== undefined) { const n = cleanName(b.name, 60); if (n) g.name = n; }
+        if (b.startsAt !== undefined) g.startsAt = ts(b.startsAt);
         if (b.awards && typeof b.awards === 'object') {
           for (const [pid, pts] of Object.entries(b.awards)) {
             if (!ev.players.some((p) => p.id === pid)) continue;

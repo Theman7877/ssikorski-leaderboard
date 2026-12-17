@@ -10,7 +10,8 @@ Runs on Cloudflare Workers: static pages plus one Durable Object per event for r
    The TV goes to `/<code>/tv`: a ranked board with each game's points plus a total, and a QR code.
 2. Guests scan the QR, which is just `yoursite.com/<code>` (6 characters). They can **join** with a name, or tap **Just watch the leaderboard** for a live read-only view. **The first person to join becomes the host** and gets the host panel.
 3. Host: type a game name and press **Add**, then enter each player's points and **Save points**. The TV updates live. Games can be renamed or deleted and points edited any time.
-4. Host can also **add a player** by name with no phone needed. If that person later joins with the same name, they are linked to the existing entry and keep their points. Players can be removed.
+4. **Game times (optional):** when adding a game, the host can set a start time, or set or clear it later inside the expanded game. The TV shows a **Next up** bar with a live countdown, each game's time under its number in the table, and a **Schedule** list on the right (past games are dimmed). Phones show the same countdown with the game's name. For five minutes after a start time it says the game is starting now, then moves on to the next one. Times are clock times in the viewer's time zone; a time that passed more than 12 hours ago is taken as tomorrow. A scheduled game also keeps the event from auto-ending until 6 hours after its start time.
+5. Host can also **add a player** by name with no phone needed. If that person later joins with the same name, they are linked to the existing entry and keep their points. Players can be removed.
 
 ## Event lifecycle
 

@@ -11,6 +11,7 @@
   <main>
     <h1 id="title">🏆 Leaderboard</h1>
     <p class="banner" id="banner" hidden></p>
+    <div class="tvnext" id="tvnext" hidden></div>
     <div id="rows"></div>
   </main>
   <aside class="side">
@@ -50,6 +51,8 @@ function gone() {
   document.getElementById('rows').innerHTML = '<div class="empty">This leaderboard has expired or does not exist.</div>';
   document.getElementById('joinbox').innerHTML = '<a class="btn" href="/">Start a new event</a>';
   document.getElementById('last').innerHTML = '';
+  document.getElementById('tvnext').hidden = true;
+  lastState = null;
   document.getElementById('banner').hidden = true;
 }
 
@@ -67,10 +70,10 @@ function render(s) {
   } else {
     let rank = 0, prev = null;
     const n = s.games.length;
-    const cols = `5vw minmax(0,1fr) ${n ? `repeat(${n}, minmax(4vw, 7vw))` : ''} 9vw`;
+    const cols = `5vw minmax(0,1fr) ${n ? `repeat(${n}, minmax(5vw, 7vw))` : ''} 9vw`;
     const fs = n > 6 ? 1.8 : n > 3 ? 2.3 : 3;
     const head = n ? `<div class="row head" style="grid-template-columns:${cols};font-size:${Math.min(fs, 2)}vw"><span></span><span></span>${
-      s.games.map((g, i) => `<span class="cell">${i + 1}</span>`).join('')}<span class="score">Total</span></div>` : '';
+      s.games.map((g, i) => `<span class="cell"><b>${i + 1}</b>${g.startsAt ? `<small>${fmtClock(g.startsAt)}</small>` : ''}</span>`).join('')}<span class="score">Total</span></div>` : '';
     rows.innerHTML = head + players.map((p, i) => {
       if (p.score !== prev) { rank = i + 1; prev = p.score; }
       const host = p.id === s.hostId ? ' <span title="Host">🎤</span>' : '';
@@ -78,9 +81,35 @@ function render(s) {
       return `<div class="row ${rank === 1 && p.score > 0 ? 'r1' : ''}" style="grid-template-columns:${cols};font-size:${fs}vw"><span class="rank">${rank}</span><span class="nm">${esc(p.name)}${host}</span>${cells}<span class="score">${p.score}</span></div>`;
     }).join('');
   }
-  document.getElementById('last').innerHTML = s.games.length
-    ? `<h3>Games played</h3><div>${s.games.length}</div><p>Game names are on your phone</p>` : '';
+  lastState = s;
+  renderSchedule();
+  tick();
 }
+
+// Schedule: every game's number and start time (names are on phones). Past games are dimmed.
+let lastState = null;
+function renderSchedule() {
+  const s = lastState;
+  const el = document.getElementById('last');
+  if (!s || !s.games.length) { el.innerHTML = ''; return; }
+  const now = nowMs();
+  const nx = nextGame(s);
+  el.innerHTML = '<h3>Schedule</h3>' + s.games.map((g, i) =>
+    `<div class="sch ${g.startsAt && g.startsAt <= now ? 'past' : ''} ${nx && nx.n === i + 1 ? 'next' : ''}"><span class="gnum">${i + 1}</span><span>${g.startsAt ? fmtFull(g.startsAt) : 'time TBD'}</span></div>`).join('')
+    + '<p>Game names are on your phone</p>';
+}
+
+// Countdown to the next game, refreshed every second.
+function tick() {
+  const el = document.getElementById('tvnext');
+  const nx = nextGame(lastState);
+  if (!nx) { el.hidden = true; return; }
+  el.hidden = false;
+  el.innerHTML = nx.now
+    ? `<span class="lbl">Now</span> <span class="gnum">${nx.n}</span><span class="big">Game ${nx.n} is starting!</span>`
+    : `<span class="lbl">Next up</span> <span class="gnum">${nx.n}</span><span class="big">Game ${nx.n} at ${fmtFull(nx.g.startsAt)}</span><span class="cd">${fmtCountdown(nx.ms)}</span>`;
+}
+setInterval(() => { tick(); if (lastState) renderSchedule(); }, 1000);
 
 fetch(api('/state')).then((r) => {
   if (!r.ok) return gone();

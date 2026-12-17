@@ -82,6 +82,19 @@ const call = async (m, u, b, t) => {
     assert.equal((await call('GET', E + '/state')).j.players.find((p) => p.name === 'Alice').score, 5);
     assert((await call('GET', E + '/info')).j.joinUrl.endsWith('/' + code));
 
+    // game start times
+    const soon = Date.now() + 90 * 60000;
+    const gt = (await call('POST', E + '/games', { name: 'Timed', startsAt: soon }, a.token)).j;
+    s = (await call('GET', E + '/state')).j;
+    assert.equal(s.games.find((x) => x.id === gt.id).startsAt, soon, 'start time stored');
+    assert(Math.abs(s.serverNow - Date.now()) < 5000, 'server time included for clock sync');
+    assert.equal(s.games.find((x) => x.name === 'Trivia').startsAt, null, 'time is optional');
+    await call('PUT', E + '/games/' + gt.id, { startsAt: null }, a.token);
+    assert.equal((await call('GET', E + '/state')).j.games.find((x) => x.id === gt.id).startsAt, null, 'time can be cleared');
+    await call('PUT', E + '/games/' + gt.id, { startsAt: soon + 60000 }, b.token); // non-host ignored
+    assert.equal((await call('GET', E + '/state')).j.games.find((x) => x.id === gt.id).startsAt, null);
+    await call('DELETE', E + '/games/' + gt.id, null, a.token);
+
     // events are independent; bad codes 404
     const other = (await call('POST', '/api/events')).j.code;
     assert.equal((await call('GET', '/api/e/' + other + '/state')).j.players.length, 0);
