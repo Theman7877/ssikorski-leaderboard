@@ -100,11 +100,12 @@ export class LeaderboardEvent extends DurableObject {
   }
   // Remove the event entirely and tell anyone watching.
   async destroy() {
-    const sockets = this.ctx.getWebSockets();
+    // Tell viewers first: closing sockets after deleteAll() never reaches them.
+    // A message goes first because the close frame can lag a couple of seconds.
+    for (const ws of this.ctx.getWebSockets()) { try { ws.send('{"gone":true}'); ws.close(4000, 'expired'); } catch {} }
     this.ev = null;
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
-    for (const ws of sockets) { try { ws.close(4000, 'expired'); } catch {} }
   }
   async alarm() {
     await this.sweep();

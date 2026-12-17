@@ -118,11 +118,11 @@ document.getElementById('code').onkeydown = (e) => { if (e.key === 'Enter') docu
       if (!confirm(`Delete leaderboard ${last.code} for everyone? All players, games and points are erased and this can't be undone.`)) return;
       // The device that started it can delete; so can the host (their token is saved on their device).
       const token = last.owner || localStorage.getItem('lb-token-' + last.code) || '';
-      const r = await fetch(`/api/e/${last.code}`, { method: 'DELETE', headers: { 'X-Token': token } });
+      let r; try { r = await fetch(`/api/e/${last.code}`, { method: 'DELETE', headers: { 'X-Token': token } }); } catch { return alert('Could not reach the server. Try again.'); }
       if (r.ok || r.status === 404) {
         localStorage.removeItem('lb-last'); localStorage.removeItem('lb-token-' + last.code);
         document.getElementById('resume').hidden = true;
-      } else err((await r.json().catch(() => ({}))).error || 'Could not delete it.');
+      } else { const m = (await r.json().catch(() => ({}))).error || 'Could not delete it.'; err(m); alert(m); }
     };
   } catch {}
 })();

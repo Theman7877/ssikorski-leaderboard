@@ -7,6 +7,7 @@ function live(path, onState, onGone) {
     ws.onmessage = (e) => {
       if (e.data === 'pong') return;
       const st = JSON.parse(e.data);
+      if (st.gone) { stopped = true; ws.close(); return onGone(); } // deleted or expired
       if (st.serverNow) clockOffset = st.serverNow - Date.now();
       onState(st);
     };

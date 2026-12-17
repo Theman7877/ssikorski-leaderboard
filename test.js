@@ -106,8 +106,14 @@ const call = async (m, u, b, t) => {
     assert.equal((await call('GET', '/api/e/' + mk.code + '/state')).s, 404, 'deleted for good');
     const mk2 = (await call('POST', '/api/events')).j;
     await call('POST', '/api/e/' + mk2.code + '/join', { name: 'Someone' });
+    const watcher = new WebSocket(`ws://localhost:${PORT}/api/e/${mk2.code}/ws`);
+    const seen = [];
+    watcher.onmessage = (e) => seen.push(JSON.parse(e.data));
+    await sleep(400);
     assert.equal((await call('DELETE', '/api/e/' + mk2.code, null, mk2.owner)).s, 200, 'starter device can delete');
     assert.equal((await call('GET', '/api/e/' + mk2.code + '/state')).s, 404);
+    await sleep(500);
+    assert(seen.some((m) => m.gone), 'open screens are told right away that it was deleted');
     assert(!JSON.stringify((await call('GET', E + '/state')).j).includes(mk.owner), 'owner token never exposed');
 
     // events are independent; bad codes 404

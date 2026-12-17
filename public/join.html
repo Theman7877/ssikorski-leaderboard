@@ -212,7 +212,7 @@ function hostView() {
   app.querySelectorAll('[data-rm]').forEach((b) => (b.onclick = () => confirm('Remove this player?') && api('DELETE', A('/players/') + b.dataset.rm)));
   document.getElementById('delete').onclick = async () => {
     if (!confirm('Delete this leaderboard for everyone? All players, games and points are erased and this cannot be undone.')) return;
-    try { await api('DELETE', A('')); localStorage.removeItem(KEY); location.href = '/'; } catch (e) { err(e.message); }
+    try { await api('DELETE', A('')); localStorage.removeItem(KEY); location.href = '/'; } catch (e) { err(e.message); alert('Could not delete: ' + e.message); }
   };
   document.getElementById('end').onclick = () => confirm('End the event? The board becomes read-only final results.') && api('POST', A('/end')).catch((e) => err(e.message));
 }
