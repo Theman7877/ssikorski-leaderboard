@@ -20,7 +20,7 @@ export default {
         // Cap new events per IP address (Workers rate limiting binding, no dashboard rule needed).
         if (env.CREATE_LIMITER) {
           const { success } = await env.CREATE_LIMITER.limit({ key: req.headers.get('cf-connecting-ip') || 'local' });
-          if (!success) return json({ error: 'Too many new events. Try again in a minute.' }, 429);
+          if (!success) return json({ error: 'Too many new events from this network. Wait a minute, or resume the one you already started.' }, 429);
         }
         for (let i = 0; i < 5; i++) {
           const code = newCode();
@@ -50,6 +50,7 @@ export class LeaderboardEvent extends DurableObject {
     super(ctx, env);
     this.IDLE_MS = (Number(env.IDLE_HOURS) || 6) * H;       // auto-end after this long with no activity
     this.MAX_MS = (Number(env.MAX_HOURS) || 24) * H;        // hard cap on a live event's length
+    this.EMPTY_MS = (Number(env.EMPTY_MINUTES) || 60) * 60000;  // an event nobody ever joined is dropped after this
     this.RETAIN_MS = (Number(env.RETAIN_DAYS) || 7) * 24 * H; // ended events stay viewable this long
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong')); // keepalive without waking the object
     this.ev = null;
@@ -68,7 +69,8 @@ export class LeaderboardEvent extends DurableObject {
   nextDue() {
     const ev = this.ev;
     if (!ev) return null;
-    return ev.endedAt ? ev.endedAt + this.RETAIN_MS : this.idleDeadline();
+    if (ev.endedAt) return ev.endedAt + this.RETAIN_MS;
+    return ev.players.length ? this.idleDeadline() : ev.createdAt + this.EMPTY_MS; // nobody joined yet: delete it, don't archive it
   }
   // Idle clock starts from the last activity, or from the latest scheduled game start if that is later,
   // so an event with games still on the schedule isn't ended early. The overall cap still applies.
@@ -85,11 +87,13 @@ export class LeaderboardEvent extends DurableObject {
   async sweep(now = Date.now()) {
     const ev = this.ev;
     if (!ev) return;
-    if (!ev.endedAt) {
+    // Started but nobody ever joined (e.g. an accidental double click): just delete it.
+    const abandoned = !ev.endedAt && !ev.players.length && now - ev.createdAt >= this.EMPTY_MS;
+    if (!ev.endedAt && ev.players.length) {
       const t = this.idleDeadline();
       if (now >= t) { ev.endedAt = t; await this.persist(); this.broadcast(); }
     }
-    if (ev.endedAt && now - ev.endedAt >= this.RETAIN_MS) {
+    if (abandoned || (ev.endedAt && now - ev.endedAt >= this.RETAIN_MS)) {
       const sockets = this.ctx.getWebSockets();
       this.ev = null;
       await this.ctx.storage.deleteAlarm();

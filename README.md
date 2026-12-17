@@ -23,7 +23,7 @@ Runs on Cloudflare Workers: static pages plus one Durable Object per event for r
 
 Ended boards stay viewable at the same links. There is no public list of events, so only people with the link can open them. Timing runs on Durable Object alarms, so nothing has to be running in between.
 
-New events are limited to 5 per minute per IP address (Workers rate limiting binding in `wrangler.jsonc`).
+An event nobody ever joins is deleted after an hour (`EMPTY_MINUTES`), so accidental clicks clean up after themselves. New events are limited to 10 per minute per IP address (Workers rate limiting binding in `wrangler.jsonc`).
 
 ## Develop
 

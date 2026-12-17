@@ -11,7 +11,7 @@ const base = `http://localhost:${PORT}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const persist = fs.mkdtempSync(path.join(os.tmpdir(), 'lb-test-'));
 const dev = spawn('npx', ['wrangler', 'dev', '--port', String(PORT), '--persist-to', persist,
-  '--var', 'IDLE_HOURS:0.0006', '--var', 'RETAIN_DAYS:0.00006'], { stdio: ['ignore', 'pipe', 'pipe'] });
+  '--var', 'IDLE_HOURS:0.0006', '--var', 'RETAIN_DAYS:0.00006', '--var', 'EMPTY_MINUTES:0.04'], { stdio: ['ignore', 'pipe', 'pipe'] });
 let log = '';
 dev.stdout.on('data', (d) => (log += d));
 dev.stderr.on('data', (d) => (log += d));
@@ -97,7 +97,9 @@ const call = async (m, u, b, t) => {
 
     // events are independent; bad codes 404
     const other = (await call('POST', '/api/events')).j.code;
-    assert.equal((await call('GET', '/api/e/' + other + '/state')).j.players.length, 0);
+    await call('POST', '/api/e/' + other + '/join', { name: 'Solo' });
+    const empty = (await call('POST', '/api/events')).j.code; // nobody ever joins this one
+    assert.equal((await call('GET', '/api/e/' + other + '/state')).j.players.length, 1);
     assert.equal((await call('GET', '/api/e/nope/state')).s, 404);
 
     // host ends event -> read-only
@@ -113,6 +115,7 @@ const call = async (m, u, b, t) => {
     assert(!(await call('GET', '/api/e/' + other + '/state')).j.ended);
     await sleep(3500);
     assert((await call('GET', '/api/e/' + other + '/state')).j.ended, 'idle event ended');
+    assert.equal((await call('GET', '/api/e/' + empty + '/state')).s, 404, 'event nobody joined is dropped early');
     await sleep(6000);
     assert.equal((await call('GET', '/api/e/' + other + '/state')).s, 404, 'expired event deleted');
     assert.equal((await call('GET', E + '/state')).s, 404);

@@ -9,6 +9,12 @@
 <body>
 <div class="phone" style="text-align:center;padding-top:15vh">
   <h1 style="font-size:40px">🏆 Leaderboard</h1>
+  <div id="resume" hidden class="card" style="text-align:left;margin:0 auto 24px;max-width:380px">
+    <strong>You have an event in progress</strong>
+    <p class="hint" id="resumeinfo"></p>
+    <p><a class="btn" id="resumetv" href="#">📺 TV board</a> <a class="btn" id="resumeme" href="#" style="background:#2f8f5b">🎮 Host / player page</a></p>
+    <p><button class="mini" id="forget">Not this one — start fresh</button></p>
+  </div>
   <p class="hint">How are you playing?</p>
   <p class="err" id="err"></p>
   <p><button class="btn" data-mode="tv" style="font-size:20px;padding:16px 28px;width:100%;max-width:380px">📺 Show it on a TV</button><br>
@@ -17,14 +23,44 @@
     <span class="hint">You join as the host right now and run the game from here. You get a link and QR code to invite players, and can open the TV board any time.</span></p>
 </div>
 <script>
-document.querySelectorAll('[data-mode]').forEach((b) => (b.onclick = async () => {
+const buttons = [...document.querySelectorAll('[data-mode]')];
+let starting = false;
+buttons.forEach((b) => (b.onclick = async () => {
+  if (starting) return; // ignore extra clicks so one tap makes one event
+  starting = true;
+  const label = b.textContent;
+  buttons.forEach((x) => (x.disabled = true));
+  b.textContent = 'Starting…';
+  document.getElementById('err').textContent = '';
   try {
     const r = await fetch('/api/events', { method: 'POST' });
-    const j = await r.json();
-    if (!r.ok) throw new Error(j.error);
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || 'Could not start. Try again.');
+    localStorage.setItem('lb-last', JSON.stringify({ code: j.code, at: Date.now() }));
     location.href = '/' + j.code + (b.dataset.mode === 'tv' ? '/tv' : ''); // phones/computers use /<code>, the TV uses /<code>/tv
-  } catch (e) { document.getElementById('err').textContent = e.message || 'Could not start.'; }
+  } catch (e) {
+    document.getElementById('err').textContent = e.message || 'Could not start.';
+    buttons.forEach((x) => (x.disabled = false));
+    b.textContent = label;
+    starting = false;
+  }
 }));
+
+// Came back (Back button, new tab)? Offer the event already started instead of making another one.
+(async () => {
+  let last; try { last = JSON.parse(localStorage.getItem('lb-last')); } catch {}
+  if (!last) return;
+  try {
+    const r = await fetch(`/api/e/${last.code}/state`);
+    const st = r.ok ? await r.json() : null;
+    if (!st || st.ended) return localStorage.removeItem('lb-last');
+    document.getElementById('resumeinfo').textContent = `Code ${last.code} · ${st.players.length} player${st.players.length === 1 ? '' : 's'}, ${st.games.length} game${st.games.length === 1 ? '' : 's'}`;
+    document.getElementById('resumetv').href = `/${last.code}/tv`;
+    document.getElementById('resumeme').href = `/${last.code}`;
+    document.getElementById('resume').hidden = false;
+    document.getElementById('forget').onclick = () => { localStorage.removeItem('lb-last'); document.getElementById('resume').hidden = true; };
+  } catch {}
+})();
 </script>
 </body>
 </html>
