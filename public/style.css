@@ -95,3 +95,21 @@ input[type=time] { background: #0c0f20; color: var(--text); border: 1px solid va
 .side .sch.past { opacity: .45; }
 .side .sch.next { color: var(--accent); font-weight: 700; }
 @media (max-width: 800px) { .tvnext { font-size: 18px; padding: 10px 14px; border-radius: 12px; } .side .sch { font-size: 14px; } }
+
+/* Host / player pages: a phone-width column on phones, the full width on computers. */
+.hostgrid { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: "invite" "main" "players"; column-gap: 32px; align-items: start; }
+.hinvite { grid-area: invite; } .hmain { grid-area: main; } .hplayers { grid-area: players; }
+.awards { display: block; }
+@media (min-width: 900px) {
+  .phone.wide { max-width: 1180px; padding: 28px 36px 60px; }
+  .phone.wide h1 { font-size: 34px; }
+  .hostgrid { grid-template-columns: minmax(0, 1.7fr) minmax(300px, 1fr); grid-template-areas: "main invite" "main players"; grid-template-rows: auto 1fr; }
+  .hostgrid h2 { margin-top: 0; }
+  .hmain h2 { margin-top: 0; }
+  .awards { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); column-gap: 24px; }
+  .phone.wide .tbl { font-size: 19px; }
+  .phone.wide .tbl th, .phone.wide .tbl td { padding: 12px 14px; }
+  .phone.wide .tbl th { font-size: 13px; }
+  .phone.wide .gkey { font-size: 17px; }
+  .phone.wide .nextbar { font-size: 18px; }
+}

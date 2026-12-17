@@ -21,6 +21,10 @@ Runs on Cloudflare Workers: static pages plus one Durable Object per event for r
 | Ended | host presses **End event now**, or **24 hours with no activity** (joins, games and point changes count), or 72 hours total | read-only "Final results", QR and joining closed |
 | Deleted | **7 days after it ended** | link shows "expired" |
 
+**Deleting:** the host panel has **Delete this leaderboard**, and the start page's "in progress" card has one too. It erases everything immediately (unlike ending, which keeps the results for a week). The host or the device that started the leaderboard can delete it; other players cannot.
+
+The start page and the host/player pages use the full width on computers (two columns) and a single column on phones.
+
 Ended boards stay viewable at the same links. There is no public list of events, so only people with the link can open them. Timing runs on Durable Object alarms, so nothing has to be running in between.
 
 An event nobody ever joins is deleted after an hour (`EMPTY_MINUTES`), so accidental clicks clean up after themselves. New events are limited to 10 per minute per IP address (Workers rate limiting binding in `wrangler.jsonc`).

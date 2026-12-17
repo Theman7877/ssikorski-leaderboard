@@ -71,12 +71,14 @@ function boardTable() {
 }
 
 function watchView() {
+  app.classList.add('wide');
   app.innerHTML = `<h1>🏆 Leaderboard</h1>${nextBar()}${boardTable()}
     <p><button class="btn ghost" id="back">Join the game instead</button></p>`;
   document.getElementById('back').onclick = () => { watching = false; render(); };
 }
 
 function joinView() {
+  app.classList.remove('wide');
   const claimable = state.players.filter((p) => p.claimable);
   app.innerHTML = `<h1>Join the game</h1>
     ${claimable.length ? `<h2 style="margin-top:0">Claim my name</h2>
@@ -103,6 +105,7 @@ function joinView() {
 }
 
 function playerView() {
+  app.classList.add('wide');
   app.innerHTML = `<h1>Hi ${esc(me.name)}!</h1>
     <p class="hint">You're in. This updates live as points are awarded.</p>${nextBar()}${boardTable()}`;
 }
@@ -121,14 +124,16 @@ function hostView() {
       <summary><span class="gname"><span class="gnum">${num}</span>${esc(g.name)}</span><span class="meta">${g.startsAt ? fmtFull(g.startsAt) + ' · ' : ''}${scored}/${players.length} scored</span></summary>
       <div class="gbody">
         <label class="award"><span>Start time</span><input type="time" data-time="${g.id}" value="${tsToTime(g.startsAt)}"></label>
-        ${players.length ? players.map((p) => `<label class="award"><span>${esc(p.name)}</span>
+        <div class="awards">${players.length ? players.map((p) => `<label class="award"><span>${esc(p.name)}</span>
           <input type="number" inputmode="decimal" step="any" data-key="p:${g.id}:${p.id}" data-p="${p.id}" placeholder="0"
-            value="${esc(drafts[`p:${g.id}:${p.id}`] ?? g.awards[p.id] ?? '')}"></label>`).join('') : '<p class="hint">No players yet. Add some below.</p>'}
+            value="${esc(drafts[`p:${g.id}:${p.id}`] ?? g.awards[p.id] ?? '')}"></label>`).join('') : '<p class="hint">No players yet. Add some.</p>'}</div>
         <button class="btn" data-act="save" style="width:100%;margin-top:8px">Save points</button>
         <div class="gactions"><button class="mini" data-act="rename">Rename</button><button class="mini" data-act="delg">Delete game</button></div>
       </div></details>`;
   };
+  app.classList.add('wide');
   app.innerHTML = `<h1>Host panel <span class="pill">HOST</span></h1>${nextBar()}
+    <div class="hostgrid"><div class="hinvite">
     <details class="game invite" ${openGames.has('invite') ? 'open' : ''}>
       <summary><span class="gname">Invite players &amp; TV</span><span class="meta">link · QR</span></summary>
       <div class="gbody" style="text-align:center">
@@ -137,19 +142,25 @@ function hostView() {
         <button class="btn" id="copy" style="margin:6px 0 12px">Copy link</button>
         <div class="qrbox" id="qrbox"></div>
         <p><a class="btn ghost" href="/${code}/tv" target="_blank" rel="noopener">Open the TV board ↗</a></p>
-      </div></details>
+      </div></details></div>
+    <div class="hmain">
     <h2>Games (${state.games.length})</h2>
     <div class="inline"><input id="gname" data-key="gname" type="text" placeholder="New game name, e.g. Trivia Round 1" maxlength="60" autocomplete="off" value="${esc(drafts.gname || '')}"><button class="btn" id="addg">Add</button></div>
     <label class="timerow"><span>Start time (optional)</span><input type="time" id="gtime" data-key="gtime" value="${esc(drafts.gtime || '')}"></label>
     <p class="err" id="err"></p>
     ${state.games.length ? [...state.games].reverse().map(gameCard).join('') : '<p class="hint">No games yet. Add one above, then tap it to enter points.</p>'}
+    </div>
+    <div class="hplayers">
     <h2>Players (${players.length})</h2>
     <div class="inline"><input id="pname" data-key="pname" type="text" placeholder="Add a player (no phone needed)" maxlength="24" autocomplete="off" value="${esc(drafts.pname || '')}"><button class="btn" id="addp">Add</button></div>
     <p class="hint">Added players show up on the board. If they scan in later with the same name, they're linked to this entry.</p>
     <div class="card">${players.length ? players.map((p) => `<div class="lb"><span>${esc(p.name)}${p.id === me.id ? ' 🎤' : ''}</span>
       <span><strong>${p.score}</strong> ${p.id === me.id ? '' : `<button class="mini" data-rm="${p.id}">Remove</button>`}</span></div>`).join('') : '<span class="hint">Nobody yet.</span>'}</div>
     <p class="hint" style="margin-top:30px">Ends by itself after ${state.idleHours} hours with no activity.</p>
-    <p><button class="btn ghost" id="end">End event now</button></p>`;
+    <p><button class="btn ghost" id="end">End event now</button></p>
+    <p class="hint">Ending keeps the final results viewable for a week. Deleting erases everything right away.</p>
+    <p><button class="btn danger" id="delete">Delete this leaderboard</button></p>
+    </div></div>`;
 
   const err = (m) => (document.getElementById('err').textContent = m);
   const invite = app.querySelector('details.invite');
@@ -199,6 +210,10 @@ function hostView() {
     card.querySelector('[data-act=delg]').onclick = () => confirm('Delete this game and its points?') && api('DELETE', A('/games/') + gid);
   });
   app.querySelectorAll('[data-rm]').forEach((b) => (b.onclick = () => confirm('Remove this player?') && api('DELETE', A('/players/') + b.dataset.rm)));
+  document.getElementById('delete').onclick = async () => {
+    if (!confirm('Delete this leaderboard for everyone? All players, games and points are erased and this cannot be undone.')) return;
+    try { await api('DELETE', A('')); localStorage.removeItem(KEY); location.href = '/'; } catch (e) { err(e.message); }
+  };
   document.getElementById('end').onclick = () => confirm('End the event? The board becomes read-only final results.') && api('POST', A('/end')).catch((e) => err(e.message));
 }
 
@@ -221,6 +236,7 @@ app.addEventListener('focusout', () => setTimeout(() => {
 }, 150));
 
 function finalView() {
+  app.classList.add('wide');
   const until = new Date(state.expiresAt).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
   app.innerHTML = `<h1>🏁 Final results</h1><p class="hint">This event has ended. Results stay viewable until ${until}.</p>${boardTable()}
     <p><a class="btn" href="/">Start a new event</a></p>`;
@@ -238,6 +254,7 @@ function render() {
 }
 
 function goneView() {
+  app.classList.remove('wide');
   app.innerHTML = '<h1>Not found</h1><p class="hint">This leaderboard has expired or does not exist.</p><p><a class="btn" href="/">Start a new event</a></p>';
 }
 

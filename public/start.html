@@ -13,6 +13,18 @@
   .home .big { display: block; width: 100%; font-size: 18px; padding: 15px 18px; margin-top: 12px; }
   .home .big.green { background: #2f8f5b; }
   .home .sub { display: block; font-weight: 400; font-size: 13px; opacity: .85; margin-top: 2px; }
+  .home .panels .panel { margin-bottom: 18px; }
+  @media (min-width: 900px) {
+    .home { max-width: 1040px; padding-top: 4vh; }
+    .home h1 { font-size: 56px; margin-bottom: 36px; }
+    .home .panels { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; align-items: stretch; }
+    .home .panels .panel { padding: 28px; margin: 0; display: flex; flex-direction: column; }
+    .home .panel h2 { font-size: 26px; margin-bottom: 6px; }
+    .home .panel .hint { font-size: 16px; }
+    .home .big { font-size: 20px; padding: 18px 22px; }
+    .home .sub { font-size: 14px; }
+    .home #resume { max-width: 1040px; }
+  }
   .home .code { text-transform: lowercase; letter-spacing: .15em; font-size: 20px; text-align: center; }
 </style>
 </head>
@@ -25,9 +37,10 @@
     <strong>You have a leaderboard in progress</strong>
     <p class="hint" id="resumeinfo"></p>
     <p><a class="btn" id="resumetv" href="#">📺 TV board</a> <a class="btn" id="resumeme" href="#" style="background:#2f8f5b">🎮 Host / player page</a></p>
-    <p><button class="mini" id="forget">Hide this</button></p>
+    <p><button class="mini" id="forget">Hide this</button> <button class="mini" id="del" style="color:#ff8a9a">Delete this leaderboard</button></p>
   </div>
 
+  <div class="panels">
   <div class="panel">
     <h2>Start a leaderboard</h2>
     <p class="hint" style="margin:0">Starts a brand new game. Where will you be using this screen?</p>
@@ -40,6 +53,7 @@
     <p class="hint" style="margin:0">Put this TV on a game that's already running, like one the host started on a computer. Enter its code (it's in the invite link, or on any other board).</p>
     <input id="code" class="code" type="text" placeholder="abc123" maxlength="200" autocomplete="off" autocapitalize="off" spellcheck="false" style="margin-top:12px">
     <button class="btn big" data-open="tv">📺 Show it on this TV</button>
+  </div>
   </div>
 </div>
 <script>
@@ -58,7 +72,7 @@ document.querySelectorAll('[data-new]').forEach((b) => (b.onclick = async () => 
     const r = await fetch('/api/events', { method: 'POST' });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j.error || 'Could not start. Try again.');
-    localStorage.setItem('lb-last', JSON.stringify({ code: j.code, at: Date.now() }));
+    localStorage.setItem('lb-last', JSON.stringify({ code: j.code, owner: j.owner, at: Date.now() }));
     location.href = '/' + j.code + (b.dataset.new === 'tv' ? '/tv' : ''); // phones/computers use /<code>, the TV uses /<code>/tv
   } catch (e) {
     err(e.message || 'Could not start.');
@@ -100,6 +114,16 @@ document.getElementById('code').onkeydown = (e) => { if (e.key === 'Enter') docu
     document.getElementById('resumeme').href = `/${last.code}`;
     document.getElementById('resume').hidden = false;
     document.getElementById('forget').onclick = () => { localStorage.removeItem('lb-last'); document.getElementById('resume').hidden = true; };
+    document.getElementById('del').onclick = async () => {
+      if (!confirm(`Delete leaderboard ${last.code} for everyone? All players, games and points are erased and this can't be undone.`)) return;
+      // The device that started it can delete; so can the host (their token is saved on their device).
+      const token = last.owner || localStorage.getItem('lb-token-' + last.code) || '';
+      const r = await fetch(`/api/e/${last.code}`, { method: 'DELETE', headers: { 'X-Token': token } });
+      if (r.ok || r.status === 404) {
+        localStorage.removeItem('lb-last'); localStorage.removeItem('lb-token-' + last.code);
+        document.getElementById('resume').hidden = true;
+      } else err((await r.json().catch(() => ({}))).error || 'Could not delete it.');
+    };
   } catch {}
 })();
 </script>

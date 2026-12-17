@@ -24,7 +24,8 @@ export default {
         }
         for (let i = 0; i < 5; i++) {
           const code = newCode();
-          if (await env.EVENT.getByName(code).init(code)) return json({ code });
+          const owner = hex(16); // lets the device that started it delete it later, even if it never became the host
+          if (await env.EVENT.getByName(code).init(code, owner)) return json({ code, owner });
         }
         return json({ error: 'Could not create an event.' }, 503);
       }
@@ -57,10 +58,10 @@ export class LeaderboardEvent extends DurableObject {
     ctx.blockConcurrencyWhile(async () => { this.ev = (await ctx.storage.get('ev')) || null; });
   }
 
-  async init(code) {
+  async init(code, ownerToken) {
     if (this.ev) return false;
     const now = Date.now();
-    this.ev = { code, createdAt: now, lastActivity: now, endedAt: null, hostId: null, players: [], games: [] };
+    this.ev = { code, ownerToken, createdAt: now, lastActivity: now, endedAt: null, hostId: null, players: [], games: [] };
     await this.persist();
     return true;
   }
@@ -94,12 +95,16 @@ export class LeaderboardEvent extends DurableObject {
       if (now >= t) { ev.endedAt = t; await this.persist(); this.broadcast(); }
     }
     if (abandoned || (ev.endedAt && now - ev.endedAt >= this.RETAIN_MS)) {
-      const sockets = this.ctx.getWebSockets();
-      this.ev = null;
-      await this.ctx.storage.deleteAlarm();
-      await this.ctx.storage.deleteAll();
-      for (const ws of sockets) { try { ws.close(4000, 'expired'); } catch {} }
+      await this.destroy();
     }
+  }
+  // Remove the event entirely and tell anyone watching.
+  async destroy() {
+    const sockets = this.ctx.getWebSockets();
+    this.ev = null;
+    await this.ctx.storage.deleteAlarm();
+    await this.ctx.storage.deleteAll();
+    for (const ws of sockets) { try { ws.close(4000, 'expired'); } catch {} }
   }
   async alarm() {
     await this.sweep();
@@ -168,6 +173,15 @@ export class LeaderboardEvent extends DurableObject {
     if (route === 'GET /me') {
       if (!me) return json({ error: 'Not joined.' }, 401);
       return json({ id: me.id, name: me.name, host: isHost });
+    }
+
+    // Delete the whole leaderboard now. Allowed for the host, or for the device that started it.
+    // Works on ended events too (to remove results before the week is up).
+    if (route === 'DELETE ') {
+      const owner = !!token && !!ev.ownerToken && token === ev.ownerToken;
+      if (!isHost && !owner) return json({ error: 'Only the host, or the device that started it, can delete it.' }, 403);
+      await this.destroy();
+      return json({});
     }
 
     // Everything else changes the event, so it's closed once the event has ended.

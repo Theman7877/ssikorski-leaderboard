@@ -95,6 +95,21 @@ const call = async (m, u, b, t) => {
     assert.equal((await call('GET', E + '/state')).j.games.find((x) => x.id === gt.id).startsAt, null);
     await call('DELETE', E + '/games/' + gt.id, null, a.token);
 
+    // deleting: host or the device that started it; nobody else
+    const mk = (await call('POST', '/api/events')).j;
+    assert(mk.owner, 'creator gets an owner token');
+    const mh = (await call('POST', '/api/e/' + mk.code + '/join', { name: 'H' })).j;
+    const mp = (await call('POST', '/api/e/' + mk.code + '/join', { name: 'P' })).j;
+    assert.equal((await call('DELETE', '/api/e/' + mk.code, null, mp.token)).s, 403, 'players cannot delete');
+    assert.equal((await call('DELETE', '/api/e/' + mk.code)).s, 403, 'anonymous cannot delete');
+    assert.equal((await call('DELETE', '/api/e/' + mk.code, null, mh.token)).s, 200, 'host can delete');
+    assert.equal((await call('GET', '/api/e/' + mk.code + '/state')).s, 404, 'deleted for good');
+    const mk2 = (await call('POST', '/api/events')).j;
+    await call('POST', '/api/e/' + mk2.code + '/join', { name: 'Someone' });
+    assert.equal((await call('DELETE', '/api/e/' + mk2.code, null, mk2.owner)).s, 200, 'starter device can delete');
+    assert.equal((await call('GET', '/api/e/' + mk2.code + '/state')).s, 404);
+    assert(!JSON.stringify((await call('GET', E + '/state')).j).includes(mk.owner), 'owner token never exposed');
+
     // events are independent; bad codes 404
     const other = (await call('POST', '/api/events')).j.code;
     await call('POST', '/api/e/' + other + '/join', { name: 'Solo' });
