@@ -5,48 +5,89 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Leaderboard</title>
 <link rel="stylesheet" href="/style.css">
+<style>
+  .home { max-width: 460px; margin: 0 auto; padding: 24px 20px 60px; text-align: center; }
+  .home h1 { font-size: 40px; margin: 6vh 0 24px; }
+  .home .panel { background: var(--card); border-radius: 16px; padding: 18px; margin-bottom: 18px; text-align: left; }
+  .home .panel h2 { margin: 0 0 4px; font-size: 20px; }
+  .home .big { display: block; width: 100%; font-size: 18px; padding: 15px 18px; margin-top: 12px; }
+  .home .big.green { background: #2f8f5b; }
+  .home .sub { display: block; font-weight: 400; font-size: 13px; opacity: .85; margin-top: 2px; }
+  .home .code { text-transform: lowercase; letter-spacing: .15em; font-size: 20px; text-align: center; }
+</style>
 </head>
 <body>
-<div class="phone" style="text-align:center;padding-top:15vh">
-  <h1 style="font-size:40px">🏆 Leaderboard</h1>
-  <div id="resume" hidden class="card" style="text-align:left;margin:0 auto 24px;max-width:380px">
-    <strong>You have an event in progress</strong>
+<div class="home">
+  <h1>🏆 Leaderboard</h1>
+  <p class="err" id="err"></p>
+
+  <div id="resume" hidden class="panel">
+    <strong>You have a leaderboard in progress</strong>
     <p class="hint" id="resumeinfo"></p>
     <p><a class="btn" id="resumetv" href="#">📺 TV board</a> <a class="btn" id="resumeme" href="#" style="background:#2f8f5b">🎮 Host / player page</a></p>
-    <p><button class="mini" id="forget">Not this one — start fresh</button></p>
+    <p><button class="mini" id="forget">Hide this</button></p>
   </div>
-  <p class="hint">How are you playing?</p>
-  <p class="err" id="err"></p>
-  <p><button class="btn" data-mode="tv" style="font-size:20px;padding:16px 28px;width:100%;max-width:380px">📺 Show it on a TV</button><br>
-    <span class="hint">This screen becomes the big board with a QR code. The first person to scan and join is the host.</span></p>
-  <p style="margin-top:28px"><button class="btn" data-mode="host" style="font-size:20px;padding:16px 28px;width:100%;max-width:380px;background:#2f8f5b">🎮 I'm hosting from this device</button><br>
-    <span class="hint">You join as the host right now and run the game from here. You get a link and QR code to invite players, and can open the TV board any time.</span></p>
+
+  <div class="panel">
+    <h2>Start a leaderboard</h2>
+    <p class="hint" style="margin:0">Starts a brand new game. Where will you be using this screen?</p>
+    <button class="btn big" data-new="tv">📺 Start it on this TV<span class="sub">Shows the big board and a QR code. The first person to scan and join is the host.</span></button>
+    <button class="btn big green" data-new="host">🎮 I'm the host, on this device<span class="sub">You join as host now and run it from here. You get an invite link and QR code.</span></button>
+  </div>
+
+  <div class="panel">
+    <h2>Add a leaderboard</h2>
+    <p class="hint" style="margin:0">Put this TV on a game that's already running, like one the host started on a computer. Enter its code (it's in the invite link, or on any other board).</p>
+    <input id="code" class="code" type="text" placeholder="abc123" maxlength="200" autocomplete="off" autocapitalize="off" spellcheck="false" style="margin-top:12px">
+    <button class="btn big" data-open="tv">📺 Show it on this TV</button>
+  </div>
 </div>
 <script>
-const buttons = [...document.querySelectorAll('[data-mode]')];
-let starting = false;
-buttons.forEach((b) => (b.onclick = async () => {
-  if (starting) return; // ignore extra clicks so one tap makes one event
-  starting = true;
-  const label = b.textContent;
-  buttons.forEach((x) => (x.disabled = true));
+const err = (m) => (document.getElementById('err').textContent = m || '');
+const all = [...document.querySelectorAll('[data-new], [data-open]')];
+let busy = false;
+const lock = (on) => all.forEach((b) => (b.disabled = on));
+
+// Start a brand new leaderboard. One tap = one leaderboard.
+document.querySelectorAll('[data-new]').forEach((b) => (b.onclick = async () => {
+  if (busy) return;
+  busy = true; lock(true); err();
+  const label = b.innerHTML;
   b.textContent = 'Starting…';
-  document.getElementById('err').textContent = '';
   try {
     const r = await fetch('/api/events', { method: 'POST' });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j.error || 'Could not start. Try again.');
     localStorage.setItem('lb-last', JSON.stringify({ code: j.code, at: Date.now() }));
-    location.href = '/' + j.code + (b.dataset.mode === 'tv' ? '/tv' : ''); // phones/computers use /<code>, the TV uses /<code>/tv
+    location.href = '/' + j.code + (b.dataset.new === 'tv' ? '/tv' : ''); // phones/computers use /<code>, the TV uses /<code>/tv
   } catch (e) {
-    document.getElementById('err').textContent = e.message || 'Could not start.';
-    buttons.forEach((x) => (x.disabled = false));
-    b.textContent = label;
-    starting = false;
+    err(e.message || 'Could not start.');
+    b.innerHTML = label; lock(false); busy = false;
   }
 }));
 
-// Came back (Back button, new tab)? Offer the event already started instead of making another one.
+// Open one that already exists, by code (a pasted link works too).
+document.querySelectorAll('[data-open]').forEach((b) => (b.onclick = async () => {
+  if (busy) return;
+  const raw = document.getElementById('code').value.trim().toLowerCase();
+  const m = raw.match(/(?:^|\/)([a-z0-9]{6})(?:\/tv)?\/?(?:[?#].*)?$/);
+  if (!m) return err('Enter the 6-character code, like abc123.');
+  busy = true; lock(true); err();
+  const label = b.innerHTML;
+  b.textContent = 'Opening…';
+  try {
+    const r = await fetch(`/api/e/${m[1]}/state`);
+    if (!r.ok) throw new Error('No leaderboard with that code. It may have expired.');
+    localStorage.setItem('lb-last', JSON.stringify({ code: m[1], at: Date.now() }));
+    location.href = '/' + m[1] + (b.dataset.open === 'tv' ? '/tv' : '');
+  } catch (e) {
+    err(e.message || 'Could not open it.');
+    b.innerHTML = label; lock(false); busy = false;
+  }
+}));
+document.getElementById('code').onkeydown = (e) => { if (e.key === 'Enter') document.querySelector('[data-open=tv]').click(); };
+
+// Came back (Back button, new tab)? Offer the one already started instead of making another.
 (async () => {
   let last; try { last = JSON.parse(localStorage.getItem('lb-last')); } catch {}
   if (!last) return;
