@@ -10,7 +10,7 @@ Runs on Cloudflare Workers: static pages plus one Durable Object per event for r
    The TV goes to `/<code>/tv`: a ranked board with each game's points plus a total, and a QR code.
 2. Guests scan the QR, which is just `yoursite.com/<code>` (6 characters). They can **join** with a name, or tap **Just watch the leaderboard** for a live read-only view. **The first person to join becomes the host** and gets the host panel.
 3. Host: type a game name and press **Add**, then enter each player's points and **Save points**. The TV updates live. Games can be renamed or deleted and points edited any time.
-4. **Game times (optional):** when adding a game, the host can set a start time, or set or clear it later inside the expanded game. The TV shows a **Next up** bar with a live countdown, each game's time under its number in the table, and a **Schedule** list on the right (past games are dimmed). Phones show the same countdown with the game's name. For five minutes after a start time it says the game is starting now, then moves on to the next one. Times are clock times in the viewer's time zone; a time that passed more than 12 hours ago is taken as tomorrow. A scheduled game also keeps the event from auto-ending until 6 hours after its start time.
+4. **Game times (optional):** when adding a game, the host can set a start time, or set or clear it later inside the expanded game. The TV shows a **Next up** bar with a live countdown, each game's time under its number in the table, and a **Schedule** list on the right (past games are dimmed). Phones show the same countdown with the game's name. For five minutes after a start time it says the game is starting now, then moves on to the next one. Times are clock times in the viewer's time zone; a time that passed more than 12 hours ago is taken as tomorrow. A scheduled game also keeps the event from auto-ending until 24 hours after its start time.
 5. Host can also **add a player** by name with no phone needed. If that person later joins with the same name, they are linked to the existing entry and keep their points. Players can be removed.
 
 ## Event lifecycle
@@ -18,7 +18,7 @@ Runs on Cloudflare Workers: static pages plus one Durable Object per event for r
 | Stage | When | What |
 |---|---|---|
 | Live | from creation | people join, host awards points |
-| Ended | host presses **End event now**, or **6 hours with no activity** (joins, games and point changes count), or 24 hours total | read-only "Final results", QR and joining closed |
+| Ended | host presses **End event now**, or **24 hours with no activity** (joins, games and point changes count), or 72 hours total | read-only "Final results", QR and joining closed |
 | Deleted | **7 days after it ended** | link shows "expired" |
 
 Ended boards stay viewable at the same links. There is no public list of events, so only people with the link can open them. Timing runs on Durable Object alarms, so nothing has to be running in between.
@@ -42,6 +42,6 @@ Then add your domain: the Worker's *Settings → Domains & Routes → Add → Cu
 
 ## Settings
 
-Edit `vars` in `wrangler.jsonc`: `IDLE_HOURS` (6), `MAX_HOURS` (24), `RETAIN_DAYS` (7). Optional `PUBLIC_URL` overrides the origin used in the QR code (it normally uses the address the TV opened).
+Edit `vars` in `wrangler.jsonc`: `IDLE_HOURS` (24), `MAX_HOURS` (72), `RETAIN_DAYS` (7). Optional `PUBLIC_URL` overrides the origin used in the QR code (it normally uses the address the TV opened).
 
 Players are remembered per phone (localStorage). A player who clears browser data loses their seat; the host can remove the old entry.

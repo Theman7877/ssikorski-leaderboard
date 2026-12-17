@@ -18,8 +18,8 @@
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["LeaderboardEvent"] }],
   "observability": { "enabled": true },
   "vars": {
-    "IDLE_HOURS": "6",
-    "MAX_HOURS": "24",
+    "IDLE_HOURS": "24",
+    "MAX_HOURS": "72",
     "RETAIN_DAYS": "7"
   }
 }

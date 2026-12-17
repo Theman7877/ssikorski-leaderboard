@@ -48,8 +48,8 @@ const num = (v) => { const n = Number(v); return Number.isFinite(n) ? Math.round
 export class LeaderboardEvent extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
-    this.IDLE_MS = (Number(env.IDLE_HOURS) || 6) * H;       // auto-end after this long with no activity
-    this.MAX_MS = (Number(env.MAX_HOURS) || 24) * H;        // hard cap on a live event's length
+    this.IDLE_MS = (Number(env.IDLE_HOURS) || 24) * H;       // auto-end after this long with no activity
+    this.MAX_MS = (Number(env.MAX_HOURS) || 72) * H;        // hard cap on a live event's length
     this.EMPTY_MS = (Number(env.EMPTY_MINUTES) || 60) * 60000;  // an event nobody ever joined is dropped after this
     this.RETAIN_MS = (Number(env.RETAIN_DAYS) || 7) * 24 * H; // ended events stay viewable this long
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong')); // keepalive without waking the object
