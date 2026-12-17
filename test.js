@@ -95,6 +95,35 @@ const call = async (m, u, b, t) => {
     assert.equal((await call('GET', E + '/state')).j.games.find((x) => x.id === gt.id).startsAt, null);
     await call('DELETE', E + '/games/' + gt.id, null, a.token);
 
+    // reordering games (numbers follow the order)
+    const ra = (await call('POST', E + '/games', { name: 'A' }, a.token)).j.id;
+    const rb = (await call('POST', E + '/games', { name: 'B' }, a.token)).j.id;
+    const rc = (await call('POST', E + '/games', { name: 'C' }, a.token)).j.id;
+    const names = async () => (await call('GET', E + '/state')).j.games.map((x) => x.name).join('');
+    assert((await names()).endsWith('ABC'));
+    const ids = async () => (await call('GET', E + '/state')).j.games.map((x) => x.id);
+    const rest = (await ids()).filter((i) => ![ra, rb, rc].includes(i));
+    assert.equal((await call('POST', E + '/games/order', { order: [...rest, rc, ra, rb] }, b.token)).s, 403, 'only the host can reorder');
+    assert.equal((await call('POST', E + '/games/order', { order: [...rest, rc, ra, rb] }, a.token)).s, 200);
+    assert((await names()).endsWith('CAB'), 'order saved');
+    const before = (await ids()).length;
+    await call('POST', E + '/games/order', { order: [rb, 'bogus', rb] }, a.token);
+    const after = await ids();
+    assert.equal(after[0], rb, 'listed game moved first');
+    assert.equal(after.length, before, 'bad and repeated ids ignored; no games dropped or duplicated');
+
+    // optional description
+    const gd = (await call('POST', E + '/games', { name: 'WithDesc', description: '  Meet by the pool  ' }, a.token)).j.id;
+    let dg = (await call('GET', E + '/state')).j.games.find((x) => x.id === gd);
+    assert.equal(dg.description, 'Meet by the pool', 'description saved and trimmed');
+    assert.equal((await call('GET', E + '/state')).j.games.find((x) => x.id === ra).description, '', 'description is optional');
+    await call('PUT', E + '/games/' + gd, { description: 'Bring a pen' }, a.token);
+    assert.equal((await call('GET', E + '/state')).j.games.find((x) => x.id === gd).description, 'Bring a pen', 'description editable');
+    await call('PUT', E + '/games/' + gd, { description: '' }, a.token);
+    assert.equal((await call('GET', E + '/state')).j.games.find((x) => x.id === gd).description, '', 'description clearable');
+    await call('DELETE', E + '/games/' + gd, null, a.token);
+    for (const id of [ra, rb, rc]) await call('DELETE', E + '/games/' + id, null, a.token);
+
     // deleting: host or the device that started it; nobody else
     const mk = (await call('POST', '/api/events')).j;
     assert(mk.owner, 'creator gets an owner token');

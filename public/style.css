@@ -113,3 +113,14 @@ input[type=time] { background: #0c0f20; color: var(--text); border: 1px solid va
   .phone.wide .gkey { font-size: 17px; }
   .phone.wide .nextbar { font-size: 18px; }
 }
+
+/* game descriptions and drag handle */
+.gkey .gdesc { display: block; color: var(--dim); font-size: 13px; margin-top: 2px; white-space: pre-line; }
+.handle { cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; color: var(--dim); font-size: 20px; padding: 4px 12px 4px 0; line-height: 1; }
+.handle:active { cursor: grabbing; }
+details.game.dragging { outline: 2px solid var(--accent2); box-shadow: 0 10px 28px rgba(0,0,0,.55); position: relative; z-index: 2; opacity: .96; }
+#gamelist.reordering .gbody { display: none; }
+#gamelist.reordering details.game { margin-bottom: 6px; }
+.desc { display: block; margin: 0 0 10px; color: var(--dim); font-size: 14px; }
+.desc textarea { display: block; width: 100%; margin-top: 4px; resize: vertical; background: #0c0f20; color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 10px; font: inherit; }
+#gamelist.reordering { user-select: none; -webkit-user-select: none; }
