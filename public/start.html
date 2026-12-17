@@ -114,7 +114,15 @@ document.getElementById('code').onkeydown = (e) => { if (e.key === 'Enter') docu
     document.getElementById('resumeme').href = `/${last.code}`;
     document.getElementById('resume').hidden = false;
     document.getElementById('forget').onclick = () => { localStorage.removeItem('lb-last'); document.getElementById('resume').hidden = true; };
+    // Only the host, or the device that started it, may delete. A TV that was added with a code can only hide it.
+    const hostToken = localStorage.getItem('lb-token-' + last.code);
+    const canDelete = !!(last.owner || hostToken);
+    if (!canDelete) {
+      document.getElementById('del').textContent = 'Delete (host only)';
+      document.getElementById('resumeinfo').textContent += ' · Only the host can delete it, from the host panel on their device.';
+    }
     document.getElementById('del').onclick = async () => {
+      if (!canDelete) return alert('Only the host (or the device that started this leaderboard) can delete it. The host can do it from the Host panel. Use "Hide this" to remove it from this screen.');
       if (!confirm(`Delete leaderboard ${last.code} for everyone? All players, games and points are erased and this can't be undone.`)) return;
       // The device that started it can delete; so can the host (their token is saved on their device).
       const token = last.owner || localStorage.getItem('lb-token-' + last.code) || '';
