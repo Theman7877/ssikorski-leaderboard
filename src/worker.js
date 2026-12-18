@@ -44,6 +44,7 @@ export default {
 
 const cleanName = (s, max) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, max);
 const cleanText = (s, max) => String(s || '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, max); // keeps line breaks
+const mins = (v) => { const n = Math.round(Number(v)); return v !== null && v !== '' && Number.isFinite(n) && n > 0 ? Math.min(n, 1440) : null; }; // approximate length of a game, in minutes
 const ts = (v) => { const n = Number(v); return v !== null && v !== '' && Number.isFinite(n) && n > 0 ? Math.round(n) : null; };
 const num = (v) => { const n = Number(v); return Number.isFinite(n) ? Math.round(n * 100) / 100 : 0; };
 
@@ -78,7 +79,7 @@ export class LeaderboardEvent extends DurableObject {
   // so an event with games still on the schedule isn't ended early. The overall cap still applies.
   idleDeadline() {
     const ev = this.ev;
-    const last = Math.max(ev.lastActivity, ...ev.games.map((g) => g.startsAt || 0));
+    const last = Math.max(ev.lastActivity, ...ev.games.map((g) => (g.startsAt || 0) + (g.startsAt && g.duration ? g.duration * 60000 : 0)));
     return Math.min(last + this.IDLE_MS, ev.createdAt + this.MAX_MS);
   }
   async persist() {
@@ -126,7 +127,7 @@ export class LeaderboardEvent extends DurableObject {
       expiresAt: ev.endedAt ? ev.endedAt + this.RETAIN_MS : null,
       idleHours: this.IDLE_MS / H,
       players: ev.players.map((p) => ({ id: p.id, name: p.name, score: score(p.id), claimable: !!(p.manual && !p.token) })),
-      games: ev.games.map((g) => ({ id: g.id, name: g.name, awards: g.awards, startsAt: g.startsAt || null, description: g.description || '', bracket: g.bracket || null })),
+      games: ev.games.map((g) => ({ id: g.id, name: g.name, awards: g.awards, startsAt: g.startsAt || null, duration: g.duration || null, description: g.description || '', bracket: g.bracket || null })),
     };
   }
   broadcast() {
@@ -221,7 +222,7 @@ export class LeaderboardEvent extends DurableObject {
       const b = await body();
       const n = cleanName(b.name, 60);
       if (!n) return json({ error: 'Enter a game name.' }, 400);
-      const g = { id: hex(6), name: n, awards: {}, startsAt: ts(b.startsAt), description: cleanText(b.description, 300) };
+      const g = { id: hex(6), name: n, awards: {}, startsAt: ts(b.startsAt), duration: mins(b.duration), description: cleanText(b.description, 300) };
       ev.games.push(g);
       await this.changed();
       return json({ id: g.id });
@@ -292,6 +293,7 @@ export class LeaderboardEvent extends DurableObject {
         const b = await body();
         if (b.name !== undefined) { const n = cleanName(b.name, 60); if (n) g.name = n; }
         if (b.startsAt !== undefined) g.startsAt = ts(b.startsAt);
+        if (b.duration !== undefined) g.duration = mins(b.duration);
         if (b.description !== undefined) g.description = cleanText(b.description, 300);
         if (b.awards && typeof b.awards === 'object') {
           for (const [pid, pts] of Object.entries(b.awards)) {

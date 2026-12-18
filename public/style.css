@@ -146,3 +146,12 @@ details.game.dragging { outline: 2px solid var(--accent2); box-shadow: 0 10px 28
 .chip button { background: transparent; color: var(--text); border: 0; padding: 5px 10px; font: inherit; font-size: 13px; cursor: pointer; }
 .chip button:hover { background: rgba(255,255,255,.08); }
 .chip .x { padding: 5px 8px 5px 2px; color: var(--dim); }
+
+details.sub { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 4px; }
+details.sub > summary { cursor: pointer; font-weight: 600; padding: 8px 0; list-style: none; display: flex; justify-content: space-between; align-items: center; }
+details.sub > summary::-webkit-details-marker { display: none; }
+details.sub > summary::before { content: '▸'; color: var(--dim); margin-right: 8px; }
+details.sub[open] > summary::before { content: '▾'; }
+details.sub > summary .meta { margin-left: auto; color: var(--dim); font-size: 13px; font-weight: 400; }
+details.sub[open] > summary::before { transform: none; }
+details.sub > summary { font-size: 16px; }

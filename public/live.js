@@ -32,6 +32,8 @@ function fmtClock(ts) { // compact, e.g. 7:30p
   const h = d.getHours();
   return `${h % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')}${h >= 12 ? 'p' : 'a'}`;
 }
+// Start time plus the rough length, e.g. "7:00 PM · ~30 min".
+const fmtSpan = (g) => fmtFull(g.startsAt) + (g.duration ? ` · ~${g.duration} min` : '');
 const fmtFull = (ts) => new Date(ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 function fmtCountdown(ms) {
   const s = Math.max(0, Math.ceil(ms / 1000));

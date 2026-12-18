@@ -112,6 +112,11 @@ const call = async (m, u, b, t) => {
     assert.equal(after[0], rb, 'listed game moved first');
     assert.equal(after.length, before, 'bad and repeated ids ignored; no games dropped or duplicated');
 
+    // approximate duration
+    const gdur = (await call('POST', E + '/games', { name: 'Timed2', startsAt: soon, duration: '45' }, a.token)).j.id;
+    assert.equal((await call('GET', E + '/state')).j.games.find((x) => x.id === gdur).duration, 45, 'duration stored');
+    await call('PUT', E + '/games/' + gdur, { duration: 'abc' }, a.token);
+    assert.equal((await call('GET', E + '/state')).j.games.find((x) => x.id === gdur).duration, null, 'bad duration clears it');
     // optional description
     const gd = (await call('POST', E + '/games', { name: 'WithDesc', description: '  Meet by the pool  ' }, a.token)).j.id;
     let dg = (await call('GET', E + '/state')).j.games.find((x) => x.id === gd);

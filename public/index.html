@@ -95,7 +95,7 @@ function renderSchedule() {
   const now = nowMs();
   const nx = nextGame(s);
   el.innerHTML = '<h3>Schedule</h3>' + s.games.map((g, i) =>
-    `<div class="sch ${g.startsAt && g.startsAt <= now ? 'past' : ''} ${nx && nx.n === i + 1 ? 'next' : ''}"><span class="gnum">${i + 1}</span><span>${g.startsAt ? fmtFull(g.startsAt) : 'time TBD'}</span></div>`).join('')
+    `<div class="sch ${g.startsAt && g.startsAt <= now ? 'past' : ''} ${nx && nx.n === i + 1 ? 'next' : ''}"><span class="gnum">${i + 1}</span><span>${g.startsAt ? fmtSpan(g) : 'time TBD'}</span></div>`).join('')
     + '<p>Game names are on your phone</p>';
 }
 
