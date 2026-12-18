@@ -137,6 +137,28 @@ const openGames = new Set(); // which games are expanded
 const drafts = {};           // unsaved input text, kept across live re-renders
 let pendingRender = false;
 
+// Saved games: a free, per-device library in localStorage (no server, no cost). Games you add are saved
+// here; pick one later to reuse its name and description. Editing a game that came from the library
+// (rename or description) updates its saved copy too.
+const LIB = 'lb-games', LINK = 'lb-glink-' + code;
+const readJ = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch { return d; } };
+const lib = () => readJ(LIB, []);
+const links = () => readJ(LINK, {});
+function saveGameToLib(gid, name, description) {
+  const l = lib(), k = links();
+  let e = l.find((x) => x.name.toLowerCase() === name.toLowerCase());
+  if (!e) { e = { id: Math.random().toString(36).slice(2, 10), name, description: description || '' }; l.push(e); }
+  else if (description) e.description = description;
+  k[gid] = e.id;
+  localStorage.setItem(LIB, JSON.stringify(l)); localStorage.setItem(LINK, JSON.stringify(k));
+}
+function syncLib(gid, patch) { // a game edited in this event updates its saved copy
+  const id = links()[gid]; if (!id) return;
+  const l = lib(), e = l.find((x) => x.id === id); if (!e) return;
+  Object.assign(e, patch);
+  localStorage.setItem(LIB, JSON.stringify(l));
+}
+
 function hostView() {
   const players = state.players;
   const gameCard = (g) => {
@@ -172,6 +194,7 @@ function hostView() {
     <div class="hmain">
     <h2>Games (${state.games.length})</h2>
     <div class="inline"><input id="gname" data-key="gname" type="text" placeholder="New game name, e.g. Trivia Round 1" maxlength="60" autocomplete="off" value="${esc(drafts.gname || '')}"><button class="btn" id="addg">Add</button></div>
+    ${lib().length ? `<div class="saved"><span class="hint">Saved games:</span> ${lib().map((e) => `<span class="chip"><button data-lib="${e.id}" title="${esc(e.description)}">${esc(e.name)}</button><button class="x" data-libdel="${e.id}" title="Forget this saved game" aria-label="Forget ${esc(e.name)}">×</button></span>`).join('')}</div>` : ''}
     <input id="gdesc" data-key="gdesc" type="text" placeholder="Description (optional)" maxlength="300" autocomplete="off" style="margin-top:8px" value="${esc(drafts.gdesc || '')}">
     <label class="timerow"><span>Start time (optional)</span><input type="time" id="gtime" data-key="gtime" value="${esc(drafts.gtime || '')}"></label>
     <p class="err" id="err"></p>
@@ -203,7 +226,9 @@ function hostView() {
 
   const addGame = async () => {
     try {
-      const r = await api('POST', A('/games'), { name: document.getElementById('gname').value, startsAt: timeToTs(document.getElementById('gtime').value), description: document.getElementById('gdesc').value });
+      const nm = document.getElementById('gname').value.trim(), ds = document.getElementById('gdesc').value.trim();
+      const r = await api('POST', A('/games'), { name: nm, startsAt: timeToTs(document.getElementById('gtime').value), description: ds });
+      saveGameToLib(r.id, nm, ds);
       delete drafts.gname; delete drafts.gtime; delete drafts.gdesc; openGames.add(r.id); render(); // new game opens so points can go in straight away
       const card = app.querySelector(`details[data-g="${r.id}"]`); if (card) card.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     } catch (e) { err(e.message); }
@@ -212,6 +237,15 @@ function hostView() {
     try { await api('POST', A('/players'), { name: document.getElementById('pname').value }); delete drafts.pname; render(); document.getElementById('pname').focus(); }
     catch (e) { err(e.message); }
   };
+  app.querySelectorAll('[data-lib]').forEach((b) => (b.onclick = () => {
+    const e = lib().find((x) => x.id === b.dataset.lib); if (!e) return;
+    document.getElementById('gname').value = drafts.gname = e.name;
+    document.getElementById('gdesc').value = drafts.gdesc = e.description;
+    document.getElementById('gname').focus();
+  }));
+  app.querySelectorAll('[data-libdel]').forEach((b) => (b.onclick = () => {
+    localStorage.setItem(LIB, JSON.stringify(lib().filter((x) => x.id !== b.dataset.libdel))); hostView(); enableReorder();
+  }));
   document.getElementById('addg').onclick = addGame;
   document.getElementById('addp').onclick = addPlayer;
   document.getElementById('gname').onkeydown = (e) => { if (e.key === 'Enter') addGame(); };
@@ -221,7 +255,7 @@ function hostView() {
     const gid = card.dataset.g;
     card.addEventListener('toggle', () => (card.open ? openGames.add(gid) : openGames.delete(gid)));
     card.querySelector('[data-desc]').addEventListener('change', (e) =>
-      api('PUT', A('/games/') + gid, { description: e.target.value }).catch((er) => err(er.message)));
+      api('PUT', A('/games/') + gid, { description: e.target.value }).then(() => syncLib(gid, { description: e.target.value.trim() })).catch((er) => err(er.message)));
     const move = (d) => {
       const ids = state.games.map((g) => g.id), i = ids.indexOf(gid), j = i + d;
       if (j < 0 || j >= ids.length) return;
@@ -255,7 +289,7 @@ function hostView() {
     };
     card.querySelector('[data-act=rename]').onclick = async () => {
       const n = prompt('Game name', state.games.find((g) => g.id === gid).name);
-      if (n) api('PUT', A('/games/') + gid, { name: n }).catch((e) => err(e.message));
+      if (n) api('PUT', A('/games/') + gid, { name: n }).then(() => syncLib(gid, { name: n.trim() })).catch((e) => err(e.message));
     };
     card.querySelector('[data-act=delg]').onclick = () => confirm('Delete this game and its points?') && api('DELETE', A('/games/') + gid);
   });

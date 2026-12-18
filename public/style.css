@@ -140,3 +140,9 @@ details.game.dragging { outline: 2px solid var(--accent2); box-shadow: 0 10px 28
 .champ { font-weight: 700; padding: 8px 0 2px; }
 .brkcard summary { cursor: pointer; font-weight: 600; }
 .brksec { margin-top: 12px; }
+
+.saved { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0 0; }
+.chip { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
+.chip button { background: transparent; color: var(--text); border: 0; padding: 5px 10px; font: inherit; font-size: 13px; cursor: pointer; }
+.chip button:hover { background: rgba(255,255,255,.08); }
+.chip .x { padding: 5px 8px 5px 2px; color: var(--dim); }
