@@ -126,7 +126,7 @@ export class LeaderboardEvent extends DurableObject {
       expiresAt: ev.endedAt ? ev.endedAt + this.RETAIN_MS : null,
       idleHours: this.IDLE_MS / H,
       players: ev.players.map((p) => ({ id: p.id, name: p.name, score: score(p.id), claimable: !!(p.manual && !p.token) })),
-      games: ev.games.map((g) => ({ id: g.id, name: g.name, awards: g.awards, startsAt: g.startsAt || null, description: g.description || '' })),
+      games: ev.games.map((g) => ({ id: g.id, name: g.name, awards: g.awards, startsAt: g.startsAt || null, description: g.description || '', bracket: g.bracket || null })),
     };
   }
   broadcast() {
@@ -240,6 +240,30 @@ export class LeaderboardEvent extends DurableObject {
       return json({});
     }
 
+    let bm;
+    if ((bm = sub.match(/^\/games\/(\w+)\/bracket(\/winner)?$/))) { // single-elimination bracket for one game
+      const g = ev.games.find((x) => x.id === bm[1]);
+      if (!g) return json({ error: 'No such game.' }, 404);
+      if (!bm[2] && req.method === 'POST') {
+        if (ev.players.length < 2) return json({ error: 'Add at least two players first.' }, 400);
+        g.bracket = makeBracket(ev.players.map((p) => p.id));
+        await this.changed();
+        return json({});
+      }
+      if (!bm[2] && req.method === 'DELETE') { delete g.bracket; await this.changed(); return json({}); }
+      if (bm[2] && req.method === 'POST') {
+        const b = await body();
+        const match = g.bracket && g.bracket.rounds[b.round] && g.bracket.rounds[b.round][b.match];
+        if (!match) return json({ error: 'No such match.' }, 404);
+        if (b.winner === null || b.winner === match.w) match.w = null; // tap the winner again to undo
+        else if (b.winner && (b.winner === match.a || b.winner === match.b)) match.w = b.winner;
+        else return json({ error: 'Pick one of the two players.' }, 400);
+        advance(g.bracket);
+        await this.changed();
+        return json({});
+      }
+    }
+
     if (route === 'POST /players') { // host adds someone who doesn't scan in
       const n = cleanName((await body()).name, 24);
       if (!n) return json({ error: 'Enter a name.' }, 400);
@@ -284,11 +308,43 @@ export class LeaderboardEvent extends DurableObject {
     if ((m = sub.match(/^\/players\/(\w+)$/)) && req.method === 'DELETE') {
       if (m[1] === ev.hostId) return json({ error: "Can't remove the host." }, 400);
       ev.players = ev.players.filter((p) => p.id !== m[1]);
-      for (const g of ev.games) delete g.awards[m[1]];
+      for (const g of ev.games) {
+        delete g.awards[m[1]];
+        if (g.bracket && g.bracket.rounds.some((r) => r.some((x) => x.a === m[1] || x.b === m[1]))) delete g.bracket; // a bracket can't lose a player midway
+      }
       await this.changed();
       return json({});
     }
 
     return json({ error: 'Not found.' }, 404);
+  }
+}
+
+// ---- single-elimination brackets
+// rounds[0] pairs everyone (random order; the odd ones out get a bye), later rounds fill in from winners.
+// A match is { a, b, w }: two player ids and the winner. a/b are null until decided; only round 0 has byes.
+function makeBracket(ids) {
+  const order = [...ids];
+  for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
+  let size = 2;
+  while (size < order.length) size *= 2;
+  const first = [];
+  for (let i = 0; i < size / 2; i++) first.push({ a: order[i], b: order[size - 1 - i] || null, w: null });
+  const rounds = [first];
+  for (let n = size / 4; n >= 1; n /= 2) rounds.push(Array.from({ length: n }, () => ({ a: null, b: null, w: null })));
+  const bracket = { rounds };
+  advance(bracket);
+  return bracket;
+}
+// Recompute who plays whom from the winners so far. Undoing a result clears everything that depended on it.
+function advance(bracket) {
+  const { rounds } = bracket;
+  rounds[0].forEach((m) => { if (m.b === null) m.w = m.a; });
+  for (let r = 1; r < rounds.length; r++) {
+    rounds[r].forEach((m, i) => {
+      m.a = rounds[r - 1][2 * i].w;
+      m.b = rounds[r - 1][2 * i + 1].w;
+      if (m.w !== m.a && m.w !== m.b) m.w = null;
+    });
   }
 }

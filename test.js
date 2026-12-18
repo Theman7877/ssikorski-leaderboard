@@ -145,6 +145,48 @@ const call = async (m, u, b, t) => {
     assert(seen.some((m) => m.gone), 'open screens are told right away that it was deleted');
     assert(!JSON.stringify((await call('GET', E + '/state')).j).includes(mk.owner), 'owner token never exposed');
 
+    // single-elimination bracket
+    const bg = (await call('POST', E + '/games', { name: 'Bracket game' }, a.token)).j.id;
+    const BR = E + '/games/' + bg + '/bracket';
+    assert.equal((await call('POST', BR, null, b.token)).s, 403, 'only the host makes brackets');
+    for (const n of ['P3', 'P4', 'P5']) await call('POST', E + '/players', { name: n }, a.token);
+    assert.equal((await call('POST', BR, null, a.token)).s, 200);
+    let st = (await call('GET', E + '/state')).j;
+    const np = st.players.length; // not a power of two: expect byes
+    let br = st.games.find((x) => x.id === bg).bracket;
+    let size = 2; while (size < np) size *= 2;
+    assert.equal(br.rounds.length, Math.log2(size), 'right number of rounds');
+    assert.equal(br.rounds[0].length, size / 2);
+    const inBr = br.rounds[0].flatMap((m) => [m.a, m.b]).filter(Boolean);
+    assert.equal(new Set(inBr).size, np, 'every player is in the bracket exactly once');
+    assert(br.rounds[0].filter((m) => !m.b).every((m) => m.w === m.a), 'byes advance automatically');
+    // play it out: always the first player wins
+    for (let r = 0; r < br.rounds.length; r++) {
+      st = (await call('GET', E + '/state')).j; br = st.games.find((x) => x.id === bg).bracket;
+      for (let i = 0; i < br.rounds[r].length; i++) {
+        const m = br.rounds[r][i];
+        if (!m.w) assert.equal((await call('POST', BR + '/winner', { round: r, match: i, winner: m.a }, a.token)).s, 200);
+      }
+    }
+    br = (await call('GET', E + '/state')).j.games.find((x) => x.id === bg).bracket;
+    const last = br.rounds[br.rounds.length - 1][0];
+    assert(last.w, 'there is a champion');
+    // undoing an early result clears what depended on it
+    // undo the champion's first real match: every later win of theirs has to disappear
+    let ur = -1, um = -1;
+    for (let r = 0; r < br.rounds.length && ur < 0; r++) br.rounds[r].forEach((m, i) => { if (ur < 0 && m.a && m.b && m.w === last.w) { ur = r; um = i; } });
+    await call('POST', BR + '/winner', { round: ur, match: um, winner: last.w }, a.token); // same winner again = undo
+    br = (await call('GET', E + '/state')).j.games.find((x) => x.id === bg).bracket;
+    assert.equal(br.rounds[ur][um].w, null, 'result undone');
+    assert.equal(br.rounds[br.rounds.length - 1][0].w, null, 'later rounds that depended on it are cleared');
+    const m0 = um, mr = ur;
+    assert.equal((await call('POST', BR + '/winner', { round: mr, match: m0, winner: 'nobody' }, a.token)).s, 400, 'winner must be in the match');
+    // removing a player drops the bracket (it can't lose someone midway)
+    const victim = (await call('GET', E + '/state')).j.players.find((p) => p.name === 'P5').id;
+    await call('DELETE', E + '/players/' + victim, null, a.token);
+    assert.equal((await call('GET', E + '/state')).j.games.find((x) => x.id === bg).bracket, null);
+    assert.equal((await call('DELETE', BR, null, a.token)).s, 200);
+
     // events are independent; bad codes 404
     const other = (await call('POST', '/api/events')).j.code;
     await call('POST', '/api/e/' + other + '/join', { name: 'Solo' });

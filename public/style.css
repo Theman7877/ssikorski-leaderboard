@@ -124,3 +124,19 @@ details.game.dragging { outline: 2px solid var(--accent2); box-shadow: 0 10px 28
 .desc { display: block; margin: 0 0 10px; color: var(--dim); font-size: 14px; }
 .desc textarea { display: block; width: 100%; margin-top: 4px; resize: vertical; background: #0c0f20; color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 10px; font: inherit; }
 #gamelist.reordering { user-select: none; -webkit-user-select: none; }
+
+/* brackets */
+.bracket { display: flex; gap: 14px; overflow-x: auto; padding: 8px 0; }
+.bracket .round { display: flex; flex-direction: column; min-width: 130px; flex: 1; }
+.bracket .rtitle { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--dim); margin-bottom: 6px; }
+.bracket .matches { display: flex; flex-direction: column; justify-content: space-around; flex: 1; gap: 10px; }
+.bracket .match { display: flex; flex-direction: column; gap: 2px; border-left: 2px solid rgba(255,255,255,.12); padding-left: 6px; }
+.bracket .slot { display: block; width: 100%; text-align: left; font: inherit; color: inherit; background: rgba(255,255,255,.06); border: 1px solid transparent; border-radius: 6px; padding: 6px 8px; font-size: 14px; }
+.bracket button.slot { cursor: pointer; }
+.bracket button.slot:hover { border-color: #6ea0ff; }
+.bracket .slot.win { background: rgba(80,200,120,.25); border-color: rgba(80,200,120,.6); font-weight: 600; }
+.bracket .slot.lose { opacity: .45; text-decoration: line-through; }
+.bracket .slot.bye, .bracket .slot.tbd { opacity: .4; font-style: italic; }
+.champ { font-weight: 700; padding: 8px 0 2px; }
+.brkcard summary { cursor: pointer; font-weight: 600; }
+.brksec { margin-top: 12px; }

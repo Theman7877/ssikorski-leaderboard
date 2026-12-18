@@ -67,7 +67,29 @@ function boardTable() {
       return `<tr class="${me && p.id === me.id ? 'me' : ''}"><td>${rank}</td><td>${esc(p.name)}${p.id === state.hostId ? ' 🎤' : ''}${me && p.id === me.id ? ' (you)' : ''}</td>${
         state.games.map((g) => `<td class="num dim">${g.awards[p.id] ?? '–'}</td>`).join('')}<td class="num"><strong>${p.score}</strong></td></tr>`;
     }).join('')}</tbody></table></div>${state.games.length ? `<div class="card gkey"><strong>Games</strong>${
-      state.games.map((g, i) => `<div class="grow"><span>${esc(g.name)}${g.startsAt ? ` <small class="when">${fmtFull(g.startsAt)}</small>` : ''}${g.description ? `<small class="gdesc">${esc(g.description)}</small>` : ''}</span><span class="gnum">${i + 1}</span></div>`).join('')}</div>` : ''}`;
+      state.games.map((g, i) => `<div class="grow"><span>${esc(g.name)}${g.startsAt ? ` <small class="when">${fmtFull(g.startsAt)}</small>` : ''}${g.description ? `<small class="gdesc">${esc(g.description)}</small>` : ''}</span><span class="gnum">${i + 1}</span></div>`).join('')}</div>` : ''}${bracketCards()}`;
+}
+
+// Single-elimination bracket for a game. editable (host): tap a name to mark that player the winner of the match.
+function bracketHtml(g, editable) {
+  const br = g.bracket;
+  if (!br) return '';
+  const names = Object.fromEntries(state.players.map((p) => [p.id, p.name]));
+  const R = br.rounds.length, gi = state.games.indexOf(g);
+  const title = (r) => (r === R - 1 ? 'Final' : r === R - 2 ? 'Semifinal' : r === R - 3 ? 'Quarterfinal' : 'Round ' + (r + 1));
+  const slot = (m, id, r, i) => {
+    if (!id) return `<div class="slot ${r === 0 ? 'bye' : 'tbd'}">${r === 0 ? 'bye' : 'TBD'}</div>`;
+    const cls = 'slot' + (m.w === id ? ' win' : m.w ? ' lose' : '');
+    const nm = esc(names[id] || '?');
+    return editable && m.a && m.b ? `<button class="${cls}" data-br="${g.id}|${r}|${i}|${id}">${nm}</button>` : `<div class="${cls}">${nm}</div>`;
+  };
+  const champ = br.rounds[R - 1][0].w;
+  return `${champ ? `<div class="champ">🏆 ${esc(names[champ] || '?')} wins game ${gi + 1}!</div>` : ''}
+    <div class="bracket">${br.rounds.map((round, r) => `<div class="round"><div class="rtitle">${title(r)}</div><div class="matches">${
+      round.map((m, i) => `<div class="match">${slot(m, m.a, r, i)}${slot(m, m.b, r, i)}</div>`).join('')}</div></div>`).join('')}</div>`;
+}
+function bracketCards() {
+  return state.games.map((g, i) => g.bracket ? `<details class="card brkcard" open><summary>🏆 Bracket · ${i + 1} ${esc(g.name)}</summary>${bracketHtml(g, false)}</details>` : '').join('');
 }
 
 function watchView() {
@@ -129,6 +151,9 @@ function hostView() {
           <input type="number" inputmode="decimal" step="any" data-key="p:${g.id}:${p.id}" data-p="${p.id}" placeholder="0"
             value="${esc(drafts[`p:${g.id}:${p.id}`] ?? g.awards[p.id] ?? '')}"></label>`).join('') : '<p class="hint">No players yet. Add some.</p>'}</div>
         <button class="btn" data-act="save" style="width:100%;margin-top:8px">Save points</button>
+        <div class="brksec"><strong>Bracket</strong>${g.bracket
+          ? `${bracketHtml(g, true)}<p class="hint">Tap a name to mark the winner of that match. Tap again to undo.</p><button class="mini" data-act="mkbr">Re-shuffle</button> <button class="mini" data-act="rmbr">Remove bracket</button>`
+          : `<p class="hint">Single elimination with everyone on the board. Players are shuffled randomly; odd numbers get byes.</p><button class="mini" data-act="mkbr" ${players.length < 2 ? 'disabled' : ''}>Create bracket (${players.length} players)</button>`}</div>
         <div class="gactions"><span><button class="mini" data-act="up" title="Move up">↑ Up</button><button class="mini" data-act="down" title="Move down">↓ Down</button><button class="mini" data-act="rename">Rename</button></span><button class="mini" data-act="delg">Delete game</button></div>
       </div></details>`;
   };
@@ -207,6 +232,18 @@ function hostView() {
     card.querySelector('[data-act=down]').onclick = () => move(1);
     card.querySelector('[data-time]').addEventListener('change', (e) =>
       api('PUT', A('/games/') + gid, { startsAt: timeToTs(e.target.value) }).catch((er) => err(er.message)));
+    const mk = card.querySelector('[data-act=mkbr]');
+    mk.onclick = () => {
+      const g = state.games.find((x) => x.id === gid);
+      if (g.bracket && !confirm('Shuffle and restart this bracket? Results so far are cleared.')) return;
+      api('POST', A('/games/') + gid + '/bracket').catch((e) => err(e.message));
+    };
+    const rm = card.querySelector('[data-act=rmbr]');
+    if (rm) rm.onclick = () => confirm('Remove this bracket?') && api('DELETE', A('/games/') + gid + '/bracket').catch((e) => err(e.message));
+    card.querySelectorAll('[data-br]').forEach((b) => (b.onclick = () => {
+      const [, r, i, pid] = b.dataset.br.split('|');
+      api('POST', A('/games/') + gid + '/bracket/winner', { round: +r, match: +i, winner: pid }).catch((e) => err(e.message));
+    }));
     card.querySelector('[data-act=save]').onclick = async () => {
       const awards = {};
       card.querySelectorAll('input[data-p]').forEach((i) => (awards[i.dataset.p] = i.value));
